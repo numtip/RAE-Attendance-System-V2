@@ -4,7 +4,8 @@ function createAttendanceMariaDbRepository(pool) {
   return {
     async findDaily(date) {
       const [rows] = await pool.query(
-        `SELECT employee_uid, date, check_in, check_out, is_late, late_minutes, work_duration, status
+        `SELECT employee_uid, date, check_in, check_out, is_late, late_minutes, early_minutes, work_duration, status,
+                computation_status, day_classification
          FROM daily_attendance WHERE date = ? ORDER BY employee_uid`,
         [date],
       );
@@ -44,7 +45,7 @@ function createAttendanceMariaDbRepository(pool) {
     /** Every stored day row in [start,end] across all employees, for period analytics. */
     async listForPeriod(start, end) {
       const [rows] = await pool.query(
-        `SELECT employee_uid, date, status, computation_status, day_classification,
+        `SELECT employee_uid, date, check_in, check_out, status, computation_status, day_classification,
                 is_late, late_minutes, early_minutes, work_duration, is_leave
          FROM daily_attendance
          WHERE date BETWEEN ? AND ?

@@ -1,6 +1,7 @@
 const { HttpError } = require('../utils/httpError');
 const { assertCanReadEmployee } = require('./access');
 const { resolveScope } = require('./authorizationService');
+const { withPunchFlags } = require('./punchFlags');
 
 function assertDate(date) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -40,7 +41,7 @@ async function withIdentity(repositories, rows) {
   });
 }
 
-function createAttendanceService({ repositories }) {
+function createAttendanceService({ repositories, clock = () => new Date() }) {
   return {
     async daily(auth, date) {
       assertDate(date);
@@ -50,7 +51,7 @@ function createAttendanceService({ repositories }) {
       }
       const rows = await repositories.attendance.findDaily(date);
       const visible = scope.all ? rows : rows.filter((row) => scope.uids.has(row.employeeUid));
-      return withIdentity(repositories, visible);
+      return withIdentity(repositories, await withPunchFlags(repositories, visible, date, clock()));
     },
     /**
      * The caller's own day. `auth.employeeUid` is the only subject, so there is no argument that
@@ -59,7 +60,7 @@ function createAttendanceService({ repositories }) {
     async meDaily(auth, date) {
       assertDate(date);
       const rows = await repositories.attendance.findDaily(date);
-      return withIdentity(repositories, rows.filter((row) => row.employeeUid === auth.employeeUid));
+      return withIdentity(repositories, await withPunchFlags(repositories, rows.filter((row) => row.employeeUid === auth.employeeUid), date, clock()));
     },
 
     async monthly(auth, employeeUid, year, month) {

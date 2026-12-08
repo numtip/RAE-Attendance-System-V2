@@ -16,6 +16,7 @@
     "org:import-divisions": "node backend/src/imports/divisionMembershipCli.js",
     "leave:import-hr-data": "node backend/src/imports/leaveHrImportCli.js",
     "facescan:derive": "node backend/src/imports/facescanDeriveCli.js",
+    "attendance:r1-dry-run": "node backend/src/imports/r1BackfillDryRunCli.js",
     "db:hash-dev-password": "node scripts/hash-dev-password.mjs",
     "contract:smoke": "node scripts/contract-smoke.mjs",
     "sso:preflight": "node scripts/sso-preflight.mjs",

@@ -180,6 +180,24 @@ onMounted(load);
             tone="late"
           />
           <KpiTile
+            label="ไม่มีเวลาเข้า"
+            :value="`${report.totals.missingCheckInDays} วัน`"
+            :hint="`ไม่นับรวมในเข้างานสาย · พบใน ${report.rows.filter((r) => r.missingCheckInDays > 0).length} คน`"
+            tone="late"
+          />
+          <KpiTile
+            label="ไม่มีเวลาออก"
+            :value="`${report.totals.missingCheckOutDays} วัน`"
+            :hint="`พบใน ${report.rows.filter((r) => r.missingCheckOutDays > 0).length} คน`"
+            tone="late"
+          />
+          <KpiTile
+            label="รอตรวจสอบสแกน"
+            :value="`${report.totals.adminReviewDays} วัน`"
+            hint="สแกนอยู่นอกช่วงเวลาเข้า/ออกของ HIP ต้องให้ผู้ดูแลตรวจ"
+            tone="late"
+          />
+          <KpiTile
             label="ออกก่อนเวลา"
             :value="`${report.totals.earlyDepartures} ครั้ง`"
             :hint="`รวม ${formatLateMinutes(report.totals.earlyMinutes)}`"
@@ -277,6 +295,9 @@ onMounted(load);
                   <th class="sticky-col">พนักงาน</th>
                   <th class="num">วันทำงาน</th>
                   <th class="num">เข้างานสาย</th>
+                  <th class="num">ไม่มีเวลาเข้า</th>
+                  <th class="num">ไม่มีเวลาออก</th>
+                  <th class="num">รอตรวจสอบสแกน</th>
                   <th class="num">ออกก่อนเวลา</th>
                   <th class="num">นาทีสายสะสม</th>
                   <th class="num">ยังไม่มีข้อมูล</th>
@@ -292,6 +313,9 @@ onMounted(load);
                   </td>
                   <td class="num" :class="{ muted: !row.hasData }">{{ row.hasData ? row.workdays : '—' }}</td>
                   <td class="num" :class="{ muted: !row.hasData }">{{ row.hasData ? row.lateArrivals : '—' }}</td>
+                  <td class="num" :class="{ muted: !row.hasData }">{{ row.hasData ? row.missingCheckInDays : '—' }}</td>
+                  <td class="num" :class="{ muted: !row.hasData }">{{ row.hasData ? row.missingCheckOutDays : '—' }}</td>
+                  <td class="num" :class="{ muted: !row.hasData }">{{ row.hasData ? row.adminReviewDays : '—' }}</td>
                   <td class="num" :class="{ muted: !row.hasData }">{{ row.hasData ? row.earlyDepartures : '—' }}</td>
                   <td class="num" :class="{ muted: !row.hasData }">{{ row.hasData ? formatLateMinutes(row.lateMinutes) : '—' }}</td>
                   <td class="num">{{ row.noDataDays + row.pendingPolicyDays }}</td>
@@ -317,7 +341,8 @@ onMounted(load);
                 <thead>
                   <tr>
                     <th>กอง</th><th class="num">คน</th><th class="num">มีข้อมูล</th>
-                    <th class="num">วันทำงาน</th><th class="num">เข้างานสาย</th><th class="num">ออกก่อนเวลา</th>
+                    <th class="num">วันทำงาน</th><th class="num">เข้างานสาย</th>
+                    <th class="num">ไม่มีเวลาเข้า</th><th class="num">ไม่มีเวลาออก</th><th class="num">รอตรวจสอบสแกน</th><th class="num">ออกก่อนเวลา</th>
                     <th class="num">นาทีสายสะสม</th><th class="num">ยังไม่มีข้อมูล</th><th class="num">ความครบถ้วน</th>
                   </tr>
                 </thead>
@@ -328,6 +353,9 @@ onMounted(load);
                     <td class="num">{{ d.employeesWithRecords }}</td>
                     <td class="num"><strong>{{ d.workdays }}</strong></td>
                     <td class="num">{{ d.lateArrivals }}</td>
+                    <td class="num">{{ d.missingCheckInDays }}</td>
+                    <td class="num">{{ d.missingCheckOutDays }}</td>
+                    <td class="num">{{ d.adminReviewDays }}</td>
                     <td class="num">{{ d.earlyDepartures }}</td>
                     <td class="num">{{ formatLateMinutes(d.lateMinutes) }}</td>
                     <td class="num">{{ d.noDataDays + d.pendingPolicyDays }}</td>
@@ -348,7 +376,8 @@ onMounted(load);
                 <thead>
                   <tr>
                     <th>เดือน</th><th>สถานะข้อมูล</th><th>ข้อมูลถึง</th>
-                    <th class="num">วันทำงาน</th><th class="num">สาย</th><th class="num">ออกก่อนเวลา</th>
+                    <th class="num">วันทำงาน</th><th class="num">สาย</th>
+                    <th class="num">ไม่มีเวลาเข้า</th><th class="num">ไม่มีเวลาออก</th><th class="num">รอตรวจสอบสแกน</th><th class="num">ออกก่อนเวลา</th>
                     <th class="num">นาทีสายสะสม</th><th class="num">ความครบถ้วน</th>
                   </tr>
                 </thead>
@@ -363,6 +392,9 @@ onMounted(load);
                     <td>{{ m.throughLabel ?? '—' }}</td>
                     <td class="num" :class="{ muted: !m.covered }">{{ m.covered ? m.workdays : '—' }}</td>
                     <td class="num" :class="{ muted: !m.covered }">{{ m.covered ? m.lateArrivals : '—' }}</td>
+                    <td class="num" :class="{ muted: !m.covered }">{{ m.covered ? m.missingCheckInDays : '—' }}</td>
+                    <td class="num" :class="{ muted: !m.covered }">{{ m.covered ? m.missingCheckOutDays : '—' }}</td>
+                    <td class="num" :class="{ muted: !m.covered }">{{ m.covered ? m.adminReviewDays : '—' }}</td>
                     <td class="num" :class="{ muted: !m.covered }">{{ m.covered ? m.earlyDepartures : '—' }}</td>
                     <td class="num" :class="{ muted: !m.covered }">{{ m.covered ? formatLateMinutes(m.lateMinutes) : '—' }}</td>
                     <td class="num"><span :class="coverageToneClass(m.completeness)">{{ m.covered ? completenessLabel(m.completeness) : NO_DATA }}</span></td>

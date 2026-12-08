@@ -42,7 +42,7 @@ test('a late arrival is stored as late with the minutes and a calculated month',
   assert.equal(result.isLate, true);
   assert.equal(result.lateMinutes, 1);
   assert.equal(result.computationStatus, 'calculated');
-  assert.equal(result.ruleVersionCode, 'AR-0001');
+  assert.equal(result.ruleVersionCode, 'AR-0001-R1');
   assert.equal(result.dayClassification, 'workday');
 
   const stored = await repositories.attendance.findForEmployee(staffUid);
