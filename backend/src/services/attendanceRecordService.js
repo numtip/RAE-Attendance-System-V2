@@ -25,6 +25,23 @@ const ALLOWED_SOURCES = new Set(['MANUAL_CORRECTION']);
 const LEAVE_TYPES = new Set(['sick', 'personal', 'vacation', 'other']);
 const NOTE_MAX = 500;
 
+/**
+ * The APPROVED half/full-day leave parts for one person-day. Only an executive-approved, non-review record
+ * exempts anything: unverified ("awaiting confirmation"), rejected and needs_review records give no
+ * exemption. No leave-record repository (or no table yet) means no exemption, never a guess.
+ */
+async function approvedLeaveParts(repositories, employeeUid, date) {
+  if (typeof repositories.leaveRecords?.listBetween !== 'function') return [];
+  const records = await repositories.leaveRecords.listBetween(date, date);
+  const parts = new Set();
+  for (const record of records) {
+    if (record.employeeUid !== employeeUid || String(record.leaveDate).slice(0, 10) !== date) continue;
+    if (record.approvalStatus !== 'approved' || record.reviewStatus === 'needs_review') continue;
+    if (['AM', 'PM', 'FULL'].includes(record.dayPart)) parts.add(record.dayPart);
+  }
+  return [...parts];
+}
+
 function assertDate(date) {
   if (!engine.isCalendarDate(date)) {
     throw new HttpError(400, 'VALIDATION_ERROR', 'date must be YYYY-MM-DD');
@@ -75,6 +92,7 @@ function toDayRow({ employeeUid, date, checkIn, checkOut, leaveType, note, sourc
     if (evaluation.status === engine.STATUS.HOLIDAY) return 'holiday';
     if (evaluation.status === engine.STATUS.LEAVE) return 'leave';
     if (evaluation.status === engine.STATUS.PRESENT) return 'present';
+    if (evaluation.status === engine.STATUS.ADMIN_REVIEW) return 'pending'; // scans exist, none usable
     // late_and_early_leave has no dedicated DB status: 'late' plus early_minutes carries it.
     if (evaluation.status === engine.STATUS.LATE) return 'late';
     if (evaluation.status === engine.STATUS.LATE_AND_EARLY_LEAVE) return 'late';
@@ -86,7 +104,9 @@ function toDayRow({ employeeUid, date, checkIn, checkOut, leaveType, note, sourc
     ? 'pending_policy'
     : evaluation.status === engine.STATUS.NO_DATA
       ? 'no_data'
-      : 'calculated';
+      : evaluation.status === engine.STATUS.ADMIN_REVIEW
+        ? 'insufficient_data' // scans exist but none is usable: an admin decides, it is not "no data"
+        : 'calculated';
 
   return {
     employeeUid,
@@ -117,6 +137,10 @@ function toDayRow({ employeeUid, date, checkIn, checkOut, leaveType, note, sourc
       engineStatus: pendingPolicy ? 'rule_year_not_approved' : evaluation.status,
       reasons: evaluation.reasons || [],
       earlyLeaveMinutes: evaluation.earlyLeaveMinutes || 0,
+      scanBasis: context.scanBasis || null,
+      // Raw scans the window rule assigned to neither check-in nor check-out (times only), for admin review.
+      unassignedScans: context.unassignedScans || [],
+      dayClosed: evaluation.dayClosed ?? null,
       source: context.source || source,
       submittedAt: new Date().toISOString(),
     }),
@@ -219,7 +243,7 @@ function createAttendanceRecordService({ repositories }) {
       const leaveType = body.leaveType ?? null;
       const note = body.note ?? null;
 
-      if (!checkIn && !checkOut && !leave) {
+      if (!checkIn && !checkOut && !leave && !(context.unassignedScans || []).length) {
         throw new HttpError(400, 'VALIDATION_ERROR', 'record at least one fact: checkIn, checkOut or leave');
       }
       if (!ALLOWED_SOURCES.has(source)) {
@@ -241,7 +265,11 @@ function createAttendanceRecordService({ repositories }) {
       try {
         const holidays = repositories.attendanceHolidays
           ? await repositories.attendanceHolidays.listApproved(date, date) : [];
-        evaluation = engine.evaluateDay({ date, checkIn, checkOut, leave }, { holiday: holidays.length > 0 });
+        const leaveParts = context.approvedLeaveParts || await approvedLeaveParts(repositories, employeeUid, date);
+        evaluation = engine.evaluateDay(
+          { date, checkIn, checkOut, leave, approvedLeaveParts: leaveParts, unassignedScans: context.unassignedScans || [] },
+          { holiday: holidays.length > 0, today: context.today },
+        );
       } catch (error) {
         // A year with no approved rule set is recorded honestly instead of guessed.
         if (error && error.code === 'RULE_YEAR_NOT_APPROVED') {
@@ -299,4 +327,4 @@ function createAttendanceRecordService({ repositories }) {
   };
 }
 
-module.exports = { createAttendanceRecordService, assertCanRecordDay, deriveSummary, weekdaysIn };
+module.exports = { createAttendanceRecordService, assertCanRecordDay, approvedLeaveParts, deriveSummary, weekdaysIn };

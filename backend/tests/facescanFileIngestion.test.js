@@ -138,7 +138,7 @@ test('chain (fixture): file -> staging -> events -> daily -> monthly, in Bangkok
   assert.equal(day.status, 'late');
   assert.equal(day.lateMinutes, 11);
   assert.equal(day.earlyMinutes, 0);
-  assert.equal(day.ruleVersionCode, 'AR-0001');
+  assert.equal(day.ruleVersionCode, 'AR-0001-R1');
   assert.equal(day.eventCount, 3);
 
   const stored = (await repositories.attendance.findForEmployee(staffUid)).find((row) => row.date === '2026-11-16');

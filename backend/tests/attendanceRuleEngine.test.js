@@ -14,8 +14,8 @@ const { POLICY, STATUS, evaluateDay, minutesOfDay, isoWeekday } = require('../sr
 const WORKDAY = '2026-10-29';
 const SATURDAY = '2026-10-31';
 
-test('the policy is the approved AR-0001 set', () => {
-  assert.equal(POLICY.version, 'AR-0001');
+test('the policy is the approved AR-0001-R1 set', () => {
+  assert.equal(POLICY.version, 'AR-0001-R1');
   assert.equal(POLICY.year, 2026);
   assert.equal(POLICY.workStart, '08:30');
   assert.equal(POLICY.workEnd, '16:30');
@@ -27,7 +27,7 @@ test('a full day inside the window is present with no penalties', () => {
   assert.equal(day.status, STATUS.PRESENT);
   assert.equal(day.lateMinutes, 0);
   assert.equal(day.earlyLeaveMinutes, 0);
-  assert.equal(day.ruleVersion, 'AR-0001');
+  assert.equal(day.ruleVersion, 'AR-0001-R1');
 });
 
 test('08:30 exactly is NOT late, 08:31 is late by one minute', () => {

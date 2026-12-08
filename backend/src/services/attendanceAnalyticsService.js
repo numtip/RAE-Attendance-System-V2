@@ -3,6 +3,7 @@ const { resolveScope } = require('./authorizationService');
 const { reportHelpers } = require('./reportService');
 const { dataThrough } = require('./dataThrough');
 const { DIVISIONS } = require('../config/organization');
+const { missingPunches, bangkokToday } = require('../domain/attendanceRuleEngine');
 
 const { HOLIDAY_NOTE, assertPeriod, monthBounds, thaiDate } = reportHelpers;
 
@@ -50,7 +51,7 @@ function weekdaysBetween(startIso, endIso) {
  * summed, so the monthly coverage table, the division buckets, the per-person rows and the totals
  * all reconcile to the same days.
  */
-function createAttendanceAnalyticsService({ repositories }) {
+function createAttendanceAnalyticsService({ repositories, clock = () => new Date() }) {
   function validIsoDate(value) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const [y, m, d] = value.split('-').map(Number);
@@ -98,6 +99,10 @@ function createAttendanceAnalyticsService({ repositories }) {
     expectedDays: 0, calculatedDays: 0, workdays: 0, leaveDays: 0,
     lateArrivals: 0, earlyDepartures: 0, lateMinutes: 0, earlyMinutes: 0,
     noDataDays: 0, pendingPolicyDays: 0, otherDays: 0, missingDays: 0,
+    // AR-0001-R1: a missing punch is its own count and is never added to lateArrivals.
+    missingCheckInDays: 0, missingCheckOutDays: 0,
+    // Days with scans where every scan is outside both HIP windows: an admin decides.
+    adminReviewDays: 0,
   });
 
   const AGG_KEYS = Object.keys(emptyAgg());
@@ -117,7 +122,7 @@ function createAttendanceAnalyticsService({ repositories }) {
    *  `holidayDates` is the calendar-wide set of days the data itself classifies as a holiday in the
    *  same window — a holiday is subtracted from every employee's denominator, not just the one whose
    *  rows carry the classification. */
-  function aggregate(rows, windowStart, windowEnd, holidayDates = new Set()) {
+  function aggregate(rows, windowStart, windowEnd, holidayDates = new Set(), leaveParts = new Map(), today = bangkokToday(clock())) {
     const totals = emptyAgg();
     for (const row of rows) {
       if (holidayDates.has(isoDay(row.date))) continue;
@@ -128,6 +133,14 @@ function createAttendanceAnalyticsService({ repositories }) {
           totals.calculatedDays += 1;
           if (row.status === 'present' || row.status === 'late') totals.workdays += 1;
           if (row.status === 'leave') totals.leaveDays += 1;
+          // Only approved leave explains an absent punch (morning: check-in, afternoon: check-out).
+          const missing = missingPunches({
+            checkIn: row.checkIn, checkOut: row.checkOut, isWorkday: true,
+            dayClosed: isoDay(row.date) < today,
+            approvedLeaveParts: leaveParts.get(`${row.employeeUid}|${isoDay(row.date)}`) || [],
+          });
+          if (missing.missingCheckIn) totals.missingCheckInDays += 1;
+          if (missing.missingCheckOut) totals.missingCheckOutDays += 1;
         }
         totals.lateArrivals += Number(row.isLate) === 1 ? 1 : 0;
         totals.earlyDepartures += Number(row.earlyMinutes) > 0 ? 1 : 0;
@@ -136,7 +149,8 @@ function createAttendanceAnalyticsService({ repositories }) {
       } else if (isWorkdaySlot) {
         if (row.computationStatus === 'no_data') totals.noDataDays += 1;
         else if (row.computationStatus === 'pending_policy') totals.pendingPolicyDays += 1;
-        else totals.otherDays += 1; // insufficient_data / failed — still not attendance, not absence
+        else if (row.computationStatus === 'insufficient_data') totals.adminReviewDays += 1; // scans exist, none usable
+        else totals.otherDays += 1; // failed — still not attendance, not absence
       }
     }
     // Denominator: weekday slots in the covered window, minus days the data itself marks as a
@@ -226,6 +240,17 @@ function createAttendanceAnalyticsService({ repositories }) {
     const approvedHolidays = repositories.attendanceHolidays
       ? await repositories.attendanceHolidays.listApproved(start, end) : [];
     const leave = await leaveContext(inScope, start, end, months);
+    // Approved leave parts by person-day, for the missing-punch counts (any covered period).
+    const leaveParts = new Map();
+    if (typeof repositories.leaveRecords?.listBetween === 'function') {
+      for (const record of await repositories.leaveRecords.listBetween(start, end)) {
+        if (record.approvalStatus !== 'approved' || record.reviewStatus === 'needs_review') continue;
+        if (!['AM', 'PM', 'FULL'].includes(record.dayPart)) continue;
+        const key = `${record.employeeUid}|${isoDay(record.leaveDate)}`;
+        if (!leaveParts.has(key)) leaveParts.set(key, new Set());
+        leaveParts.get(key).add(record.dayPart);
+      }
+    }
 
     // ---- per-month aggregation, each month clipped to its own data-through date ----
     const perUidByMonth = new Map(); // monthKey -> Map(uid -> agg)
@@ -263,7 +288,7 @@ function createAttendanceAnalyticsService({ repositories }) {
       const perUid = new Map();
       const monthTotals = emptyAgg();
       for (const employee of employees) {
-        const agg = aggregate(byUid.get(employee.employeeUid) || [], clipStart, clipEnd, holidayDates);
+        const agg = aggregate(byUid.get(employee.employeeUid) || [], clipStart, clipEnd, holidayDates, leaveParts);
         perUid.set(employee.employeeUid, agg);
         mergeAgg(monthTotals, agg);
       }

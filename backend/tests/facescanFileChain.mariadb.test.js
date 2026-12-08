@@ -151,7 +151,7 @@ test('HIP file chain on MariaDB: Bangkok time, idempotent, unmapped quarantined,
     last_event_at: `${DATE} 09:35:00`,
     status: 'late',
     late_minutes: 11,
-    rule_version_code: 'AR-0001',
+    rule_version_code: 'AR-0001-R1',
     source_system: 'FACESCAN',
     source_event_count: 3,
   });

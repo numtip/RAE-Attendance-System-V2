@@ -1,7 +1,8 @@
 const { randomUUID } = require('node:crypto');
 const { HttpError } = require('../utils/httpError');
-const { assertCanRecordDay } = require('./attendanceRecordService');
-const { isCalendarDate } = require('../domain/attendanceRuleEngine');
+const { assertCanRecordDay, approvedLeaveParts } = require('./attendanceRecordService');
+const { isCalendarDate, bangkokToday } = require('../domain/attendanceRuleEngine');
+const { classifyScans } = require('../domain/scanClassification');
 
 /**
  * FaceScan raw -> attendance_events -> daily attendance.
@@ -29,23 +30,23 @@ function bangkokInstant(wallClock) {
 }
 
 /**
- * Check-in is the first scan of the day, check-out the last, and a single distinct minute is an
- * arrival with no departure. `check_type` is deliberately ignored: the staging column is mostly
- * NULL and its unexpected values collapse to 'unknown', so a positional rule is the only one that
- * cannot contradict itself on this data.
+ * Events -> the day's check-in / check-out under AR-0001-R1: the HIP "Daytime" windows decide (see
+ * `domain/scanClassification.js`). A scan type a source may carry is ignored on purpose. Approved morning leave
+ * widens the check-in window to 14:00 for that day.
  *
  * shortcut: events after midnight belong to the next date, so a night shift whose checkout lands at
- * 00:20 derives as a single-scan day. Upgrade when overnight shifts become real.
+ * 00:20 derives as a day without a check-out. Upgrade when overnight shifts become real.
  */
-function pickTimes(events) {
-  const minutes = [...new Set(events.map((event) => String(event.eventTime).slice(11, 16)))].sort();
-  return {
-    checkIn: minutes[0] ?? null,
-    checkOut: minutes.length > 1 ? minutes[minutes.length - 1] : null,
-  };
+function classifyEvents(events, options = {}) {
+  return classifyScans(events.map((event) => ({ time: String(event.eventTime).slice(11, 16) })), options);
 }
 
-function createFacescanAttendanceIngestionService({ repositories, recordService }) {
+function pickTimes(events, options = {}) {
+  const { checkIn, checkOut } = classifyEvents(events, options);
+  return { checkIn, checkOut };
+}
+
+function createFacescanAttendanceIngestionService({ repositories, recordService, clock = () => new Date() }) {
   return {
     async deriveDay(auth, employeeUid, date) {
       assertDate(date);
@@ -96,7 +97,9 @@ function createFacescanAttendanceIngestionService({ repositories, recordService 
       }
 
       const events = await repositories.attendanceEvents.findDay(employeeUid, date);
-      const { checkIn, checkOut } = pickTimes(events);
+      // Only APPROVED leave changes how the day is read; the same list is handed to the record service.
+      const leaveParts = await approvedLeaveParts(repositories, employeeUid, date);
+      const { checkIn, checkOut, basis, unassigned } = classifyEvents(events, { morningLeave: leaveParts.includes('AM') });
 
       const recorded = await recordService.recordDay(
         auth,
@@ -107,14 +110,18 @@ function createFacescanAttendanceIngestionService({ repositories, recordService 
           source: 'FACESCAN',
           sourceSystem: 'FACESCAN',
           eventCount: events.length,
+          scanBasis: basis,
+          approvedLeaveParts: leaveParts,
+          unassignedScans: unassigned,
+          today: bangkokToday(clock()),
           firstEventAt: bangkokInstant(events[0].eventTime),
           lastEventAt: bangkokInstant(events[events.length - 1].eventTime),
         },
       );
 
-      return { ...recorded, checkIn, checkOut, eventCount: events.length };
+      return { ...recorded, checkIn, checkOut, unassignedScans: unassigned, eventCount: events.length };
     },
   };
 }
 
-module.exports = { createFacescanAttendanceIngestionService, pickTimes };
+module.exports = { createFacescanAttendanceIngestionService, pickTimes, classifyEvents };

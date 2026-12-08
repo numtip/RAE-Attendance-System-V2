@@ -46,13 +46,24 @@ function createHolidayManagementService(container, backup = backupBeforeWrite) {
     }
     for (const date of new Set(dates)) {
       const holiday = (await holidayRepo.listApproved(date, date)).length > 0;
-      const [rows] = await connection.query(`SELECT employee_uid, is_leave,
+      const [rows] = await connection.query(`SELECT employee_uid, is_leave, computation_status,
         DATE_FORMAT(DATE_ADD(check_in, INTERVAL 7 HOUR), '%H:%i') AS check_in,
         DATE_FORMAT(DATE_ADD(check_out, INTERVAL 7 HOUR), '%H:%i') AS check_out
         FROM daily_attendance WHERE date = ? FOR UPDATE`, [date]);
+      // Same exemption source as the daily write path: approved, non-review leave parts only.
+      const [leaveRows] = await connection.query(`SELECT employee_uid, day_part FROM employee_leave_record
+        WHERE leave_date = ? AND approval_status = 'approved' AND review_status <> 'needs_review'`, [date]);
+      const leavePartsOf = (uid) => leaveRows.filter((item) => item.employee_uid === uid).map((item) => item.day_part);
       for (const row of rows) {
+        // A day held for admin review has scans the stored times do not show; re-evaluating it from the
+        // (empty) times would silently turn it into "no data". Leave it for the admin.
+        if (row.computation_status === 'insufficient_data') continue;
         let evaluation;
-        try { evaluation = engine.evaluateDay({ date, checkIn: row.check_in, checkOut: row.check_out, leave: Boolean(row.is_leave) }, { holiday }); }
+        try {
+          evaluation = engine.evaluateDay({
+            date, checkIn: row.check_in, checkOut: row.check_out, leave: Boolean(row.is_leave), approvedLeaveParts: leavePartsOf(row.employee_uid),
+          }, { holiday });
+        }
         catch (error) {
           if (error.code !== 'RULE_YEAR_NOT_APPROVED') throw error;
           evaluation = { status: engine.STATUS.NO_DATA, isWorkday: true, lateMinutes: 0, earlyLeaveMinutes: 0, ruleVersion: null, reasons: ['rule_year_not_approved'], pendingPolicy: true };
