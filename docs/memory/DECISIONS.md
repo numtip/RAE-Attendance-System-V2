@@ -409,3 +409,16 @@ type priority) are withdrawn. AR-0002 stays reserved for 2027.
 a read-only dry run reviewed with the owner, a backup, and a separate approval of the apply step.
 **Grade:** `OWNER_DECISION` (approval gates).
 
+### D-2026-12-08-06 — 16 December 2026 is not an MJU holiday
+**Decision (owner):** 16 December 2026 is **not** an MJU holiday. Recorded only. Migration `037` seeded it as
+`candidate`; the production calendar was not changed and no recalculation was run. Marking it as not approved in
+V2 is a separate step that needs its own approval. A `candidate` date does not reduce working days, so attendance
+totals are not affected meanwhile.
+**Grade:** `OWNER_DECISION`.
+
+### D-2026-12-08-07 — The repository stays public for now
+**Decision (owner):** the GitHub repository stays public. Every commit must remain free of names, employee codes,
+national IDs, addresses, server paths, serial numbers and credentials; the secret scan runs before each push.
+Related: D-2026-10-21-08 (13-digit values in public history) is still open; checking it is a next action.
+**Grade:** `OWNER_DECISION`.
+

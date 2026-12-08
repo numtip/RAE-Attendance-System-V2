@@ -12,6 +12,9 @@ corrections, and corrections are to be made in V2.
 **Today the live path is still a HIP CSV export, uploaded or imported.** Pulling from the device is not built;
 `docs/HIP_DEVICE_INGESTION.md` lists the SDK path as blocked on a vendor agreement.
 
+**Also decided today:** 16 December 2026 is not an MJU holiday (recorded only; production still holds it as
+`candidate`, unchanged). The repository stays public for now.
+
 ## Rule AR-0001-R1 (on PR #148, not on `main`)
 
 | Item | Implemented |
