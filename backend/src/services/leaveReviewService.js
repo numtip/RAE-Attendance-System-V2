@@ -32,7 +32,27 @@ function snapshot(record) {
  * A `needs_review` record cannot be approved as it stands: the reviewer must say which part of the day
  * it was (FULL / AM / PM), so an ambiguous record never silently becomes a counted day.
  */
-function createLeaveReviewService({ repositories }) {
+/**
+ * Re-evaluating the attendance day after a leave decision. A decision can change what a day means: approved
+ * morning leave exempts a missing check-in and moves the lateness line to 13:00, approved afternoon leave
+ * exempts a missing check-out and early leave, and a rejection takes the exemption away again. The day is
+ * re-derived from its RAW scans (never from the stored times), through the same path as an import, which
+ * refuses to touch a manual correction. The leave decision itself is already saved; this only reports what
+ * happened to the day: 'recalculated' | 'manual_protected' | 'no_scans' | 'failed' | 'not_configured'.
+ */
+async function reevaluateDay(dayReevaluator, auth, employeeUid, date) {
+  if (typeof dayReevaluator !== 'function') return 'not_configured';
+  try {
+    await dayReevaluator(auth, employeeUid, date);
+    return 'recalculated';
+  } catch (error) {
+    if (error && error.code === 'MANUAL_ATTENDANCE_PROTECTED') return 'manual_protected';
+    if (error && error.code === 'NO_FACESCAN_EVENTS') return 'no_scans';
+    return 'failed';
+  }
+}
+
+function createLeaveReviewService({ repositories, dayReevaluator }) {
   async function requireReviewer(auth) {
     const scope = await resolveScope(auth, repositories, 'data');
     if (!scope.all) {
@@ -143,6 +163,7 @@ function createLeaveReviewService({ repositories }) {
       return fail('a rejection does not change the classification');
     }
 
+    const prior = { approvalStatus: record.approvalStatus, dayPart: record.dayPart, reviewStatus: record.reviewStatus };
     const outcome = await repositories.leaveRecords.applyDecision(record.recordUid, patch, {
       actorUid: auth.employeeUid,
       action: item.action,
@@ -151,8 +172,14 @@ function createLeaveReviewService({ repositories }) {
       note,
     });
     if (outcome.conflict) return fail('another record already has this employee, date and part');
-    return { recordUid: record.recordUid, ok: true, approvalStatus: patch.approvalStatus };
+    // Only a change in what exempts the day (approval, part, review state) needs the day read again.
+    const changesDay = patch.approvalStatus !== prior.approvalStatus || patch.dayPart !== prior.dayPart
+      || patch.reviewStatus !== prior.reviewStatus;
+    const attendance = changesDay
+      ? await reevaluateDay(dayReevaluator, auth, record.employeeUid, String(record.leaveDate).slice(0, 10))
+      : 'unchanged';
+    return { recordUid: record.recordUid, ok: true, approvalStatus: patch.approvalStatus, attendance };
   }
 }
 
-module.exports = { createLeaveReviewService, bucketOf };
+module.exports = { createLeaveReviewService, bucketOf, reevaluateDay };

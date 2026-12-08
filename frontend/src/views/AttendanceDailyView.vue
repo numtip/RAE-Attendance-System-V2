@@ -9,6 +9,7 @@ import PageHeader from '../components/PageHeader.vue';
 import KpiTile from '../components/KpiTile.vue';
 import StatusChip from '../components/StatusChip.vue';
 import { formatThaiDate, roleLabel } from '../utils/thai';
+import { dayStatusLabels } from '../utils/attendanceAnalytics';
 import ThaiDateInput from '../components/ThaiDateInput.vue';
 
 function todayIso(): string {
@@ -28,6 +29,7 @@ function bangkokTime(value: string | null | undefined): string {
 function statusLabel(status: string): string {
   if (status === 'present') return 'มาทำงาน';
   if (status === 'late') return 'สาย';
+  if (status === 'pending') return 'ยังไม่มีข้อมูล';
   return status;
 }
 
@@ -74,6 +76,10 @@ const counts = computed(() => ({
   total: rows.value.length,
   present: rows.value.filter((r) => r.status === 'present').length,
   late: rows.value.filter((r) => r.status === 'late').length,
+  // AR-0001-R1 flags, kept apart from late: a missing check-in is not a late arrival.
+  missingCheckIn: rows.value.filter((r) => r.missingCheckIn).length,
+  missingCheckOut: rows.value.filter((r) => r.missingCheckOut).length,
+  adminReview: rows.value.filter((r) => r.adminReview).length,
 }));
 
 onMounted(load);
@@ -106,6 +112,9 @@ onMounted(load);
           <KpiTile label="รายการที่แสดง" :value="counts.total" hint="รายการลงเวลา" tone="info" />
           <KpiTile label="มาทำงาน" :value="counts.present" hint="ในรายการที่แสดง" />
           <KpiTile label="สาย" :value="counts.late" hint="ในรายการที่แสดง" tone="late" />
+          <KpiTile label="ไม่มีเวลาเข้า" :value="counts.missingCheckIn" hint="วันที่จบแล้ว หักวันลาที่อนุมัติ (ไม่นับเป็นสาย)" tone="late" />
+          <KpiTile label="ไม่มีเวลาออก" :value="counts.missingCheckOut" hint="วันที่จบแล้ว หักวันลาที่อนุมัติ" tone="late" />
+          <KpiTile label="รอตรวจสอบสแกน" :value="counts.adminReview" hint="สแกนอยู่นอกช่วงเวลาเข้า/ออก" tone="late" />
         </dl>
         <div class="table-scroll">
           <table class="data-table data-table--stack">
@@ -126,7 +135,9 @@ onMounted(load);
                 <td data-label="วันที่">{{ formatThaiDate(row.date) }}</td>
                 <td data-label="เวลาเข้า">{{ bangkokTime(row.checkIn) }}</td>
                 <td data-label="เวลาออก">{{ bangkokTime(row.checkOut) }}</td>
-                <td data-label="สถานะ"><StatusChip :label="statusLabel(row.status)" /></td>
+                <td data-label="สถานะ">
+                  <StatusChip v-for="label in dayStatusLabels(row, statusLabel)" :key="label" :label="label" />
+                </td>
                 <td class="num" data-label="สาย (นาที)">{{ row.lateMinutes ?? '—' }}</td>
               </tr>
             </tbody>

@@ -50,6 +50,11 @@ export interface AttendanceRecord {
   isLate?: boolean;
   lateMinutes?: number;
   workDuration?: number;
+  /** AR-0001-R1, computed when the day is read: a closed workday that lacks the punch and has no approved leave for it. */
+  missingCheckIn?: boolean;
+  missingCheckOut?: boolean;
+  /** Scans exist but every one is outside both HIP windows (05:00-12:00, 14:00-23:30): a person decides. */
+  adminReview?: boolean;
   /** Resolved server-side for in-scope rows; null when no employee record matches. */
   employeeId?: string | null;
   employeeName?: string | null;
@@ -365,6 +370,9 @@ export interface AttendanceMonthCoverage {
   earlyDepartures: number | null;
   lateMinutes: number | null;
   noDataDays: number | null;
+  missingCheckInDays: number | null;
+  missingCheckOutDays: number | null;
+  adminReviewDays: number | null;
   completeness: number | null;
 }
 
@@ -386,6 +394,10 @@ export interface AttendanceAnalyticsRow {
   noDataDays: number;
   pendingPolicyDays: number;
   missingDays: number;
+  /** AR-0001-R1: separate from lateArrivals — a missing check-in is never counted as late. */
+  missingCheckInDays: number;
+  missingCheckOutDays: number;
+  adminReviewDays: number;
   /** Share of the weekday denominator with computed data; null = no denominator (no data). */
   completeness: number | null;
   /** HIP-recorded leave context: excluded from every attendance KPI until approved. */
@@ -441,6 +453,9 @@ export interface AttendanceAnalyticsReport {
     pendingPolicyDays: number;
     otherDays: number;
     missingDays: number;
+    missingCheckInDays: number;
+    missingCheckOutDays: number;
+    adminReviewDays: number;
     completeness: number | null;
     leaveApprovedDays: number;
     leaveAwaitingDays: number;
