@@ -265,6 +265,7 @@ function createAttendanceAnalyticsService({ repositories, clock = () => new Date
           ...withCompleteness(emptyAgg()),
           expectedDays: null, calculatedDays: null, workdays: null, leaveDays: null,
           lateArrivals: null, earlyDepartures: null, lateMinutes: null, noDataDays: null,
+          missingCheckInDays: null, missingCheckOutDays: null, adminReviewDays: null,
           completeness: null,
         });
         continue;

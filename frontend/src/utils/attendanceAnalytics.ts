@@ -94,3 +94,32 @@ export function monthLabelTh(month: string, monthNames: readonly string[]): stri
   const year = Number(month.slice(0, 4)) + 543;
   return `${monthNames[index] ?? month} ${year}`;
 }
+
+/** Thai labels for the punch flags (AR-0001-R1). A flagged day must never read as a plain "present" day. */
+export const PUNCH_LABEL = {
+  missingCheckIn: 'ไม่มีเวลาเข้า',
+  missingCheckOut: 'ไม่มีเวลาออก',
+  adminReview: 'รอตรวจสอบสแกน',
+} as const;
+
+export interface PunchFlagged {
+  status: string;
+  missingCheckIn?: boolean;
+  missingCheckOut?: boolean;
+  adminReview?: boolean;
+}
+
+/**
+ * What the status column shows for one day: the flags that need a person (admin review, missing check-in,
+ * missing check-out) come first, and the "present" label is withheld when the day is flagged for a missing
+ * check-in or review — such a day is not a normal present day. Late is shown next to the flag, never replaced.
+ */
+export function dayStatusLabels(day: PunchFlagged, statusLabel: (status: string) => string): string[] {
+  const labels: string[] = [];
+  if (day.adminReview) labels.push(PUNCH_LABEL.adminReview);
+  if (day.missingCheckIn) labels.push(PUNCH_LABEL.missingCheckIn);
+  if (day.missingCheckOut) labels.push(PUNCH_LABEL.missingCheckOut);
+  const hidesPresent = Boolean(day.adminReview || day.missingCheckIn);
+  if (!(hidesPresent && day.status === 'present') && !(day.adminReview && day.status === 'pending')) labels.push(statusLabel(day.status));
+  return labels;
+}

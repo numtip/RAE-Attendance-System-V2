@@ -72,7 +72,10 @@ function createV1Router(container) {
     organizationReports,
     createLeaveMonthlyReportService(container),
     createDivisionReportService({ ...container, organizationReportService: organizationReports }),
-    createLeaveReviewService(container),
+    createLeaveReviewService({
+      ...container,
+      dayReevaluator: (reviewer, employeeUid, date) => facescanIngestionService.deriveDay(reviewer, employeeUid, date),
+    }),
     createAttendanceAnalyticsService(container),
   );
   const authenticate = createAuthenticate(container.repositories.accessTokenRevocations);

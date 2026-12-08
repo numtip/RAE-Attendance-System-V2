@@ -63,7 +63,9 @@ export type Tone = 'ok' | 'late' | 'leave' | 'muted';
 /** Visual tone for a Thai status label already produced by the API (`statusLabel`). */
 export function statusTone(label: string): Tone {
   if (label === 'มาทำงาน') return 'ok';
+  // Punch flags (AR-0001-R1) are amber like late: they need a person, they are not a normal day.
   if (label === 'สาย' || label === 'รออนุมัติ') return 'late';
+  if (label === 'ไม่มีเวลาเข้า' || label === 'ไม่มีเวลาออก' || label === 'รอตรวจสอบสแกน') return 'late';
   if (label === 'อนุมัติ') return 'ok';
   if (label === 'ลา' || label.startsWith('ลา')) return 'leave';
   return 'muted';
