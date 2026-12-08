@@ -372,3 +372,40 @@ Owner decisions given today. Grades: `OWNER_DECISION`. None of them is a source 
 ### D-2026-11-20-05 — Brand
 **Decision (owner):** main brand **RAE People Hub**; English subtitle "RAE Personnel Information and Services Center"; Thai subtitle "ศูนย์ข้อมูลและบริการบุคลากรสำนักวิจัยฯ"; the full Maejo University organization line is kept. Source: `frontend/src/config/organization.ts`. Display text only.
 **Grade:** `OWNER_DECISION`.
+
+## 2026-12-08
+
+### D-2026-12-08-01 — Goal: V2 replaces opening HIP
+**Decision (owner):** V2 pulls device logs every 1–5 minutes, computes attendance and serves the dashboard and
+the monthly report, so nobody needs to open HIP for them. Device pulling is not built yet; the live path is still
+the HIP CSV export.
+**Grade:** `OWNER_DECISION`.
+
+### D-2026-12-08-02 — V2 becomes official only after one full matching month
+**Decision (owner):** V2 runs alongside HIP. V2 becomes the official record, and HIPezTime is retired, only after
+V2 matches HIP for one full month.
+**Grade:** `OWNER_DECISION`.
+
+### D-2026-12-08-03 — The owner is the sole admin for time corrections, in V2
+**Decision (owner):** time corrections are made in V2 by the owner only. A correction is stored as a manual row,
+which recalculation, leave decisions and the backfill never overwrite.
+**Grade:** `OWNER_DECISION`. **Open:** the correction screen does not exist yet (API only).
+
+### D-2026-12-08-04 — Attendance rule AR-0001-R1 (HIP Daytime windows)
+**Decision (owner):** supersedes the positional first/last rule of AR-0001 for new derivations. Everyone is on the
+Daytime schedule: work 08:30–16:30, grace 0. Check-in = earliest scan in 05:00–12:00; check-out = latest scan in
+14:00–23:30; other scans stay raw and go to admin review. Approved morning leave: earliest scan before 14:00 is the
+check-in, on time up to 13:00. Approved afternoon leave: no missing check-out or early leave. Unapproved or
+awaiting leave exempts nothing. Missing check-in is its own count, never added to late. Check-out and early leave
+are judged after midnight. A day whose scans all fall outside the windows is admin review, not "no data"; a day
+with no scans keeps the current behaviour. The earlier Phase A choices (12:00 cut-off, 5-minute merge, HIP in/out
+type priority) are withdrawn. AR-0002 stays reserved for 2027.
+**Assumptions to verify:** windows inclusive at both ends; all staff on Daytime.
+**Grade:** `OWNER_DECISION` (rule) / `ASSUMPTION` (boundaries).
+**Status:** implemented on PR #148 — open, not merged, not deployed, no backfill.
+
+### D-2026-12-08-05 — Rows stored under AR-0001 move only by a deliberate backfill
+**Decision:** holiday recalculation keeps AR-0001 rows on AR-0001. Moving 2569 to R1 needs: deploy of PR #148,
+a read-only dry run reviewed with the owner, a backup, and a separate approval of the apply step.
+**Grade:** `OWNER_DECISION` (approval gates).
+
