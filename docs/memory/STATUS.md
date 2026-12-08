@@ -1,3 +1,66 @@
+# STATUS — 2026-12-08
+
+**Gate:** `DAY_20261208_CLOSED`. Production unchanged: `prod-dark` still runs backend `dark-5b5ec41`
+(GitHub `main` `fd42650`, PR #147). No deploy, import, recalculation or production write was made today;
+production was read with SELECT only.
+
+**Goal (owner).** V2 reads device logs every 1–5 minutes, computes attendance, and serves the dashboard and the
+monthly report without anyone opening HIP. V2 becomes the official record, and HIPezTime is retired, only after
+V2 matches HIP for one full month. Until then V2 runs alongside HIP. The owner is the sole admin for time
+corrections, and corrections are to be made in V2.
+
+**Today the live path is still a HIP CSV export, uploaded or imported.** Pulling from the device is not built;
+`docs/HIP_DEVICE_INGESTION.md` lists the SDK path as blocked on a vendor agreement.
+
+**Also decided today:** 16 December 2026 is not an MJU holiday (recorded only; production still holds it as
+`candidate`, unchanged). The repository stays public for now.
+
+## Rule AR-0001-R1 (on PR #148, not on `main`)
+
+| Item | Implemented |
+|---|---|
+| Schedule | HIP "Daytime" for everyone: work 08:30–16:30, late grace 0, early grace 0 |
+| Check-in | earliest scan in 05:00–12:00 |
+| Check-out | latest scan in 14:00–23:30 |
+| Other scans | kept raw, assigned to neither, listed for admin review |
+| Removed | 5-minute merge, 12:00 cut-off, priority by HIP in/out type |
+| Approved morning leave | earliest scan before 14:00 is the check-in; on time up to 13:00 |
+| Approved afternoon leave | no missing check-out, no early leave |
+| Leave not approved / awaiting | no exemption |
+| Missing check-in | its own count; never added to late |
+| Day close | check-out and early leave are judged only after midnight (Bangkok) |
+| All scans outside the windows | "admin review" (stored as pending), not "no data" |
+| No scans | unchanged behaviour |
+| Manual corrections | never overwritten (409 `MANUAL_ATTENDANCE_PROTECTED`) |
+| Leave approve / reject / change | the day is re-derived from raw scans |
+| Holiday recalculation | rows stored under AR-0001 stay on AR-0001 |
+
+**Assumptions still to verify:** the windows are inclusive at both ends (12:00 counts as check-in, 14:00 and
+23:30 as check-out) — to confirm in HIP; everyone is on the Daytime schedule.
+
+## PR #148
+
+Open, not merged, not deployed. Branch `fix/ar-0001-r1-single-scan`, head `04af1e5`, CI 9/9 green.
+No backfill: rows already stored for 2569 remain on AR-0001. The backfill plan is
+`docs/AR-0001-R1_BACKFILL_PLAN.md` on that branch; its dry run is read-only and has not been run; the apply step
+is not written.
+
+Tests on the branch: backend 677 pass, 0 fail, 2 skipped (without MariaDB files); frontend 32 pass; `vue-tsc`
+clean. The full MariaDB suite shows no new failure against `origin/main`; the same 2 files fail on both (cause
+not investigated). The new UI was checked by type-check and unit tests only, not on screen.
+
+## Simulated effect (read-only, totals only)
+
+| Jan–Nov 2569 under R1 | Late | Missing check-in | Missing check-out | Early leave |
+|---|---|---|---|---|
+| With approved leave exemptions | 1,407 | 183 | 423 | 19 |
+
+October 2569: late 106, missing check-in 18, missing check-out 37, early 2. The owner's October report shows
+late 103, missing check-in 19, missing check-out 41, early 2. The gap is not reconciled yet (next action).
+11 stray scans on 11 days (all November); 0 admin-review days.
+
+---
+
 # STATUS — 2026-11-24
 
 **Gate:** `DAY_20261124_CLOSED`. Next phase: real-world usage, then feedback, then targeted fixes.

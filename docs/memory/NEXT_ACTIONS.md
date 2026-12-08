@@ -1,3 +1,30 @@
+# Next actions — as of 2026-12-08 (current)
+
+**Gate:** `DAY_20261208_CLOSED`. Production unchanged (`dark-5b5ec41`, `main` `fd42650`). PR #148
+(AR-0001-R1) is open: do not merge, deploy or backfill without the owner's approval. See `docs/memory/STATUS.md`.
+
+Goal: V2 pulls device logs every 1–5 minutes and serves the dashboard and monthly report without HIP. HIPezTime
+is retired only after V2 matches HIP for one full month; run both until then.
+
+| # | Action | Who | Notes |
+|---|---|---|---|
+| 1 | Check the new UI on screen | owner / engineering | Missing check-in, missing check-out, admin review beside late; a missing check-in day must not look present. Verified only by tests so far |
+| 2 | Run the read-only 2569 dry run | engineering, **needs approval** | `npm run attendance:r1-dry-run -- 2026` after PR #148 is deployed; totals only; compare with the simulation in STATUS |
+| 3 | Verify the window boundaries in HIP | owner | Is a scan at exactly 12:00, 14:00, 05:00, 23:30 inside the window? R1 assumes yes |
+| 4 | Reconcile October with the corrected HIP export | engineering | Report vs R1: late 103 / 106, missing check-in 19 / 18, missing check-out 41 / 37. Explain each difference; do not force numbers |
+| 5 | Day-close job | engineering | No scheduler exists. Something must re-derive the previous day after midnight so check-out and early leave get judged |
+| 6 | Admin time-correction screen | engineering | The manual-correction API exists (`POST /attendance/daily/:employeeUid/:date`); there is no screen. Owner is the only admin |
+| 7 | Monthly report matching the owner's form | engineering | Columns: no., name, unit, workdays, days present, leave days, leave details, late, missing check-in, missing check-out, early leave |
+| 8 | Device-pull feasibility | engineering + owner | Target 1–5 minutes. Today's path is the CSV export; SDK path is blocked on the vendor (`docs/HIP_DEVICE_INGESTION.md`) |
+| 9 | Decide on notifications | owner | Whether, to whom and for what (late, missing punch, admin review) |
+| 10 | Check that every 13-digit value in the repository and its git history is synthetic | engineering | Report file names and counts only, never the values. The repository stays public (D-2026-12-08-07); see D-2026-10-21-08 |
+| 11 | Mark 16 December 2026 as not an MJU holiday in V2 | engineering, **needs approval** | Owner decided it is not a holiday (D-2026-12-08-06). Production still holds it as `candidate`; no recalculation needed |
+
+Later, each with its own approval: deploy PR #148, then the backfill apply (not written yet; see
+`docs/AR-0001-R1_BACKFILL_PLAN.md` on the PR branch).
+
+---
+
 # Next actions — as of 2026-11-24 (current)
 
 **Gate:** `DAY_20261124_CLOSED`. Production `prod-dark` is on `main` `5b5ec41`, backend `dark-5b5ec41`,
