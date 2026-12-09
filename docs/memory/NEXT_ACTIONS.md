@@ -1,7 +1,8 @@
 # Next actions — as of 2026-12-08 (current)
 
-**Gate:** `DAY_20261208_CLOSED`. Production unchanged (`dark-5b5ec41`, `main` `fd42650`). PR #148
-(AR-0001-R1) is open: do not merge, deploy or backfill without the owner's approval. See `docs/memory/STATUS.md`.
+**Gate:** `DAY_20261208_CLOSED`. Production unchanged (`dark-5b5ec41`, `main` now `b032abc`). PR #148
+(AR-0001-R1) was **merged** into `main` on 2026-12-08 (`e662e14`, then #149 `b032abc`): do not deploy or
+backfill without the owner's approval. See `docs/memory/STATUS.md`.
 
 Goal: V2 pulls device logs every 1–5 minutes and serves the dashboard and monthly report without HIP. HIPezTime
 is retired only after V2 matches HIP for one full month; run both until then.

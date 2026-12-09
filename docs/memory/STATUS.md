@@ -1,8 +1,11 @@
 # STATUS — 2026-12-08
 
 **Gate:** `DAY_20261208_CLOSED`. Production unchanged: `prod-dark` still runs backend `dark-5b5ec41`
-(GitHub `main` `fd42650`, PR #147). No deploy, import, recalculation or production write was made today;
-production was read with SELECT only.
+(GitHub `main` was `fd42650` at the time of writing, PR #147). No deploy, import, recalculation or production
+write was made today; production was read with SELECT only.
+
+**Post-merge correction (2026-12-08, after owner approval):** `main` is now `b032abc` — #148 (`e662e14`) then
+#149 (`b032abc`). Production is unchanged (`dark-5b5ec41`); no deploy, no backfill.
 
 **Goal (owner).** V2 reads device logs every 1–5 minutes, computes attendance, and serves the dashboard and the
 monthly report without anyone opening HIP. V2 becomes the official record, and HIPezTime is retired, only after
@@ -15,7 +18,7 @@ corrections, and corrections are to be made in V2.
 **Also decided today:** 16 December 2026 is not an MJU holiday (recorded only; production still holds it as
 `candidate`, unchanged). The repository stays public for now.
 
-## Rule AR-0001-R1 (on PR #148, not on `main`)
+## Rule AR-0001-R1 (merged to `main` in #148, not deployed)
 
 | Item | Implemented |
 |---|---|
@@ -40,7 +43,8 @@ corrections, and corrections are to be made in V2.
 
 ## PR #148
 
-Open, not merged, not deployed. Branch `fix/ar-0001-r1-single-scan`, head `04af1e5`, CI 9/9 green.
+**Merged** into `main` as `e662e14` on 2026-12-08 (owner approval); CI 9/9 green on branch
+`fix/ar-0001-r1-single-scan`, head `04af1e5`. **Not deployed**: production still runs `dark-5b5ec41`.
 No backfill: rows already stored for 2569 remain on AR-0001. The backfill plan is
 `docs/AR-0001-R1_BACKFILL_PLAN.md` on that branch; its dry run is read-only and has not been run; the apply step
 is not written.
