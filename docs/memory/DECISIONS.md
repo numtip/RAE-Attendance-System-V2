@@ -402,7 +402,7 @@ with no scans keeps the current behaviour. The earlier Phase A choices (12:00 cu
 type priority) are withdrawn. AR-0002 stays reserved for 2027.
 **Assumptions to verify:** windows inclusive at both ends; all staff on Daytime.
 **Grade:** `OWNER_DECISION` (rule) / `ASSUMPTION` (boundaries).
-**Status:** implemented on PR #148 — open, not merged, not deployed, no backfill.
+**Status:** implemented and merged to `main` in #148 (`e662e14`, 2026-12-08) — not deployed, no backfill.
 
 ### D-2026-12-08-05 — Rows stored under AR-0001 move only by a deliberate backfill
 **Decision:** holiday recalculation keeps AR-0001 rows on AR-0001. Moving 2569 to R1 needs: deploy of PR #148,
