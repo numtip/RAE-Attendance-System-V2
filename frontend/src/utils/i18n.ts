@@ -36,6 +36,9 @@ const ERROR_CODE_TH: Record<string, string> = {
   ATTENDANCE_CORE_ERROR: 'ไม่สามารถเชื่อมต่อระบบข้อมูลลงเวลาได้',
   LEAVE_ENTITLEMENT_ENGINE_OFF: 'ระบบคำนวณสิทธิ์วันลาตามปีงบประมาณยังไม่เปิดใช้งาน',
   ATTENDANCE_CORE_UNAVAILABLE: 'ระบบข้อมูลลงเวลาไม่พร้อมใช้งาน',
+  LEAVE_OVERLAP: 'มีการลาหรือใบลาในวันเดียวกันนี้อยู่แล้ว',
+  REQUEST_NOT_PENDING: 'ใบลานี้ไม่ได้อยู่ในสถานะรอพิจารณาแล้ว (อาจมีผู้อื่นตัดสินไปก่อน)',
+  NO_WORKING_DAY: 'ช่วงวันที่นี้ไม่มีวันทำการ',
 };
 
 /** Exact English API messages → Thai (used when the code is generic, e.g. NOT_FOUND). */

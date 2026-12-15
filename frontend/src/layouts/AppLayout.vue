@@ -21,6 +21,7 @@ const myNav = [
 ];
 const leaveNav = [
   { name: 'leave-monthly', label: 'สรุปการลารายเดือน' },
+  { name: 'leave-request', label: 'ยื่นใบลา' },
   { name: 'leave-list', label: 'รายการลา' },
   { name: 'leave-balance', label: 'วันลาคงเหลือ' },
   { name: 'leave-history', label: 'ประวัติการลา' },
@@ -36,10 +37,12 @@ const managementNav = computed(() => (['executive', 'manager'].includes(employee
   : []));
 // Leave review is limited to executives (the server also requires the organization grant).
 const reviewNav = computed(() => (employee.value?.role === 'executive' ? [{ name: 'leave-review', label: 'ตรวจสอบ/อนุมัติการลา' }] : []));
+// Request inbox: managers verify (stage 1), executives verify and decide (stage 2). The server enforces who may act.
+const inboxNav = computed(() => (['executive', 'manager'].includes(employee.value?.role ?? '') ? [{ name: 'leave-inbox', label: 'ใบลารอพิจารณา' }] : []));
 const groups = computed(() => [
   { title: 'งานของฉัน', items: myNav },
   { title: 'การลา', items: leaveNav },
-  ...(managementNav.value.length ? [{ title: 'สำหรับผู้บริหาร', items: [...managementNav.value, ...reviewNav.value] }] : []),
+  ...(managementNav.value.length ? [{ title: 'สำหรับผู้บริหาร', items: [...managementNav.value, ...inboxNav.value, ...reviewNav.value] }] : []),
 ]);
 
 function isActive(name: string): boolean {

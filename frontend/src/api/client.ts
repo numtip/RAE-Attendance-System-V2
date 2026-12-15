@@ -203,6 +203,15 @@ export const api = {
     apiRequest<import('./types').LeaveReviewList>(`/leave-review?year=${year}&month=${month}&filter=${filter}`),
   leaveReviewDecide: (decisions: import('./types').LeaveDecisionInput[]) =>
     apiRequest<import('./types').LeaveDecisionResult>('/leave-review/decisions', { method: 'POST', body: { decisions } }),
+  leaveRequestSubmit: (input: import('./types').LeaveRequestInput) =>
+    apiRequest<import('./types').LeaveRequestRow>('/leave-requests', { method: 'POST', body: input }),
+  leaveRequestsMine: () => apiRequest<{ rows: import('./types').LeaveRequestRow[] }>('/leave-requests/mine'),
+  leaveRequestInbox: (stage?: 0 | 1) =>
+    apiRequest<import('./types').LeaveRequestInbox>(`/leave-requests/inbox${stage === undefined ? '' : `?stage=${stage}`}`),
+  leaveRequestDecide: (requestUid: string, action: 'approve' | 'reject', note?: string) =>
+    apiRequest<import('./types').LeaveRequestDecisionResult>(`/leave-requests/${encodeURIComponent(requestUid)}/decision`, { method: 'POST', body: { action, ...(note ? { note } : {}) } }),
+  leaveRequestCancel: (requestUid: string) =>
+    apiRequest<import('./types').LeaveRequestRow>(`/leave-requests/${encodeURIComponent(requestUid)}/cancel`, { method: 'POST' }),
   leaveMonthlyReport: (query: import('./types').LeaveReportQuery) =>
     apiRequest<import('./types').LeaveMonthlyReport>(`/reports/leave-monthly?${leaveReportParams(query)}`),
   attendanceAnalytics: (query: import('./types').AttendanceAnalyticsQuery) =>
