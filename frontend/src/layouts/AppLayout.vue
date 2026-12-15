@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import logoUrl from '../assets/brand/logo.png';
 import { BRAND_NAME, BRAND_SUBTITLE_EN, BRAND_SUBTITLE_TH, ORGANIZATION_LINE } from '../config/organization';
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api/client';
 import { clearSession, getRefreshToken, getStoredEmployee } from '../auth/session';
@@ -11,6 +11,15 @@ import { roleLabel } from '../utils/thai';
 const route = useRoute();
 const router = useRouter();
 const employee = computed(() => getStoredEmployee());
+// The session stores only the role; the personnel type decides who may file an online leave request.
+const employeeType = ref<string | null>(null);
+onMounted(async () => {
+  try {
+    employeeType.value = (await api.me()).employeeType;
+  } catch {
+    employeeType.value = null;
+  }
+});
 
 const myNav = [
   { name: 'profile', label: 'ข้อมูลของฉัน' },
@@ -19,12 +28,14 @@ const myNav = [
   { name: 'attendance-analytics', label: 'วิเคราะห์การเข้างาน' },
   { name: 'reports', label: 'รายงานของฉัน' },
 ];
-const leaveNav = [
+const leaveNav = computed(() => [
   { name: 'leave-monthly', label: 'สรุปการลารายเดือน' },
+  // พนักงานส่วนงานจ้างเหมา only; everyone else uses the MJU ERP (the server enforces this too).
+  ...(employeeType.value === 'contract' ? [{ name: 'leave-request', label: 'ยื่นใบลา' }] : []),
   { name: 'leave-list', label: 'รายการลา' },
   { name: 'leave-balance', label: 'วันลาคงเหลือ' },
   { name: 'leave-history', label: 'ประวัติการลา' },
-];
+]);
 // The server decides access (executive organization grant / manager org-unit grant); the link is only
 // offered to the roles that can hold such a grant, so an employee never sees a page that always refuses.
 const managementNav = computed(() => (['executive', 'manager'].includes(employee.value?.role ?? '')
@@ -36,10 +47,12 @@ const managementNav = computed(() => (['executive', 'manager'].includes(employee
   : []));
 // Leave review is limited to executives (the server also requires the organization grant).
 const reviewNav = computed(() => (employee.value?.role === 'executive' ? [{ name: 'leave-review', label: 'ตรวจสอบ/อนุมัติการลา' }] : []));
+// Request inbox: managers verify (stage 1), executives verify and decide (stage 2). The server enforces who may act.
+const inboxNav = computed(() => (['admin', 'manager'].includes(employee.value?.role ?? '') ? [{ name: 'leave-inbox', label: 'ใบลารอพิจารณา' }] : []));
 const groups = computed(() => [
   { title: 'งานของฉัน', items: myNav },
-  { title: 'การลา', items: leaveNav },
-  ...(managementNav.value.length ? [{ title: 'สำหรับผู้บริหาร', items: [...managementNav.value, ...reviewNav.value] }] : []),
+  { title: 'การลา', items: leaveNav.value },
+  ...(managementNav.value.length || inboxNav.value.length || reviewNav.value.length ? [{ title: 'สำหรับผู้บริหาร', items: [...managementNav.value, ...inboxNav.value, ...reviewNav.value] }] : []),
 ]);
 
 function isActive(name: string): boolean {

@@ -531,6 +531,64 @@ function handleLeaveMonthly(role: string, year: number, month: number): import('
   };
 }
 
+// ---- leave requests (review mode): in-memory, mirrors the backend's two-stage rules closely enough to click through.
+type MockRequest = import('../types').LeaveRequestRow;
+const requestStore: MockRequest[] = [{
+  requestUid: 'demo-1', employeeUid: 'demo-other', employeeId: 'S002', employeeName: 'สมหญิง ทดสอบ', leaveType: 'sick', typeLabel: 'ลาป่วย',
+  startDate: '2026-12-16', endDate: '2026-12-17', dateLabel: '16 – 17 ธ.ค. 2569 (ตัวอย่าง)', dayPart: 'FULL', partLabel: 'เต็มวัน', days: 2,
+  reason: 'ข้อมูลตัวอย่าง', contactAddress: 'ที่อยู่ตัวอย่าง', contactPhone: '081-000-0000', attachments: [],
+  status: 'pending_checker', statusLabel: 'รอผู้ตรวจสอบ', createdAt: null, checker: null, director: null, mine: false,
+}];
+const MOCK_STATUS: Record<string, string> = { pending_checker: 'รอผู้ตรวจสอบ', pending_director: 'รอผู้อำนวยการ', approved: 'อนุมัติแล้ว', rejected: 'ไม่อนุมัติ', cancelled: 'ยกเลิกแล้ว' };
+const MOCK_TYPE: Record<string, string> = { personal: 'ลากิจ', sick: 'ลาป่วย', vacation: 'ลาพักผ่อน' };
+function handleLeaveRequest(method: string, path: string, body: unknown): unknown {
+  const me = authFromSession();
+  // Mirrors the server: an admin acts at both stages, a manager at the first. Executives are not approvers yet.
+  const isReviewer = me.role === 'admin' || me.role === 'manager';
+  if (method === 'POST' && path === '/leave-requests') {
+    const b = body as import('../types').LeaveRequestInput;
+    if (!b.startDate || !b.endDate || b.startDate > b.endDate) throw new ApiError(400, 'VALIDATION_ERROR', 'endDate cannot be before startDate');
+    const row: MockRequest = {
+      requestUid: crypto.randomUUID(), employeeUid: me.employeeUid, employeeId: null, employeeName: null, leaveType: b.leaveType, typeLabel: MOCK_TYPE[b.leaveType],
+      startDate: b.startDate, endDate: b.endDate, dateLabel: b.startDate === b.endDate ? b.startDate : `${b.startDate} – ${b.endDate}`, dayPart: b.dayPart ?? 'FULL',
+      partLabel: b.dayPart === 'AM' ? 'ครึ่งวันเช้า' : b.dayPart === 'PM' ? 'ครึ่งวันบ่าย' : 'เต็มวัน', days: b.dayPart && b.dayPart !== 'FULL' ? 0.5 : 1,
+      reason: b.reason ?? null, contactAddress: b.contactAddress, contactPhone: b.contactPhone,
+      attachments: (b.attachments ?? []).map((a, i) => ({ attachmentUid: `a${i}`, fileName: a.fileName, contentType: a.contentType, sizeBytes: a.dataBase64.length })),
+      status: 'pending_checker', statusLabel: MOCK_STATUS.pending_checker, createdAt: null, checker: null, director: null, mine: true,
+    };
+    requestStore.unshift(row);
+    return row;
+  }
+  if (method === 'GET' && path === '/leave-requests/mine') return { rows: requestStore.filter((r) => r.employeeUid === me.employeeUid) };
+  const inbox = path.match(/^\/leave-requests\/inbox(?:\?stage=([01]))?$/);
+  if (method === 'GET' && inbox) {
+    const stage = inbox[1] === undefined ? null : (Number(inbox[1]) as 0 | 1);
+    const waiting = isReviewer ? requestStore.filter((r) => r.employeeUid !== me.employeeUid && (r.status === 'pending_checker' || (r.status === 'pending_director' && me.role === 'admin'))) : [];
+    const at = (r: MockRequest): 0 | 1 => (r.status === 'pending_checker' ? 0 : 1);
+    return { stage, counts: { 0: waiting.filter((r) => at(r) === 0).length, 1: waiting.filter((r) => at(r) === 1).length }, rows: waiting.filter((r) => stage === null || at(r) === stage).map((r) => ({ ...r, stage: at(r) })) };
+  }
+  const act = path.match(/^\/leave-requests\/([^/]+)\/(decision|cancel)$/);
+  if (method === 'POST' && act) {
+    const row = requestStore.find((r) => r.requestUid === decodeURIComponent(act[1]));
+    if (!row) throw new ApiError(404, 'NOT_FOUND', 'Leave request was not found');
+    if (row.status !== 'pending_checker' && row.status !== 'pending_director') throw new ApiError(409, 'REQUEST_NOT_PENDING', 'This request is no longer waiting for a decision');
+    if (act[2] === 'cancel') {
+      if (row.employeeUid !== me.employeeUid) throw new ApiError(404, 'NOT_FOUND', 'Leave request was not found');
+      row.status = 'cancelled';
+    } else {
+      const { action, note, signature } = body as { action: 'approve' | 'reject'; note?: string; signature?: string };
+      if (!signature) throw new ApiError(400, 'VALIDATION_ERROR', 'signature is required');
+      if (row.employeeUid === me.employeeUid || !isReviewer || (row.status === 'pending_director' && me.role !== 'admin')) throw new ApiError(403, 'FORBIDDEN', 'You cannot decide this request');
+      const info = { name: 'ผู้พิจารณา (ตัวอย่าง)', position: null, note: note ?? null, at: null };
+      if (row.status === 'pending_checker') { row.checker = { ...info, decision: action === 'approve' ? 'verified' : 'failed' }; row.status = action === 'approve' ? 'pending_director' : 'rejected'; }
+      else { row.director = { ...info, decision: action === 'approve' ? 'approved' : 'rejected' }; row.status = action === 'approve' ? 'approved' : 'rejected'; }
+    }
+    row.statusLabel = MOCK_STATUS[row.status];
+    return act[2] === 'cancel' ? row : { request: row, attendance: {} };
+  }
+  throw new ApiError(404, 'NOT_FOUND', `Fixture route not found: ${method} ${path}`);
+}
+
 const reviewState: Record<string, 'approved' | 'rejected'> = {};
 function handleLeaveReview(filter: string, year: number, month: number): import('../types').LeaveReviewList {
   const base = [
@@ -714,6 +772,10 @@ export async function fixtureApiRequest<T>(
   const entSaveMatch = path.match(/^\/leave\/entitlements\/([^/?]+)\?year=(\d+)$/);
   if (auth && method === 'PUT' && entSaveMatch) {
     return handleSaveEntitlementFacts(authFromSession().role, decodeURIComponent(entSaveMatch[1]), options.body as import('../types').EntitlementFactsInput) as T;
+  }
+
+  if (auth && path.startsWith('/leave-requests')) {
+    return handleLeaveRequest(method, path, options.body) as T;
   }
 
   const reviewMatch = path.match(/^\/leave-review\?year=(\d+)&month=(\d+)&filter=(\w+)$/);
