@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { ApiError, api } from '../api/client';
+import { ApiError, api, downloadLeaveRequestAttachment, openLeaveRequestForm } from '../api/client';
 import type { LeaveRequestInbox, LeaveRequestRow } from '../api/types';
 import AsyncState from '../components/AsyncState.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
 import PageHeader from '../components/PageHeader.vue';
+import SignaturePad from '../components/SignaturePad.vue';
 import { errorMessageTh } from '../utils/i18n';
 
 const loading = ref(true);
@@ -14,6 +15,8 @@ const data = ref<LeaveRequestInbox | null>(null);
 const stage = ref<0 | 1>(0);
 const notes = ref<Record<string, string>>({});
 const pending = ref<{ row: LeaveRequestRow; action: 'approve' | 'reject' } | null>(null);
+const signature = ref('');
+const needSignature = ref(false);
 const busy = ref(false);
 
 const tabs = computed(() => [
@@ -21,6 +24,8 @@ const tabs = computed(() => [
   { key: 1 as const, label: `2. รอผู้อำนวยการ (${data.value?.counts[1] ?? 0})` },
 ]);
 const secondStage = computed(() => stage.value === 1);
+const approveLabel = computed(() => (secondStage.value ? 'อนุญาต' : 'ตรวจสอบถูกต้อง'));
+const rejectLabel = computed(() => (secondStage.value ? 'ไม่อนุญาต' : 'ไม่ผ่านการตรวจสอบ'));
 
 async function load() {
   loading.value = true;
@@ -30,7 +35,7 @@ async function load() {
   } catch (e) {
     data.value = null;
     error.value = e instanceof ApiError && e.status === 403
-      ? 'หน้านี้สำหรับผู้ตรวจสอบหรือผู้อำนวยการที่ได้รับสิทธิ์เท่านั้น'
+      ? 'หน้านี้สำหรับผู้ตรวจสอบหรือผู้อนุมัติที่ได้รับสิทธิ์เท่านั้น'
       : errorMessageTh(e, 'ไม่สามารถโหลดรายการได้');
   } finally {
     loading.value = false;
@@ -41,16 +46,23 @@ function pick(next: 0 | 1) {
   void load();
 }
 
+function ask(row: LeaveRequestRow, action: 'approve' | 'reject') {
+  signature.value = '';
+  needSignature.value = false;
+  pending.value = { row, action };
+}
+
 async function confirm() {
   const current = pending.value;
   if (!current) return;
+  if (!signature.value) { needSignature.value = true; return; }
   busy.value = true;
   notice.value = null;
   try {
     const note = notes.value[current.row.requestUid]?.trim();
-    const result = await api.leaveRequestDecide(current.row.requestUid, current.action, note || undefined);
+    const result = await api.leaveRequestDecide(current.row.requestUid, current.action, signature.value, note || undefined);
     const final = result.request.status;
-    notice.value = { kind: 'ok', text: final === 'approved' ? 'อนุมัติใบลาแล้ว วันลาถูกบันทึกเข้าระบบ' : final === 'pending_director' ? 'ตรวจสอบแล้ว ส่งต่อให้ผู้อำนวยการ' : 'บันทึกผลไม่อนุมัติแล้ว' };
+    notice.value = { kind: 'ok', text: final === 'approved' ? 'อนุญาตใบลาแล้ว วันลาถูกบันทึกเข้าระบบ' : final === 'pending_director' ? 'ตรวจสอบแล้ว ส่งต่อเพื่อพิจารณาสั่งการ' : 'บันทึกผลไม่อนุมัติแล้ว' };
   } catch (e) {
     notice.value = { kind: 'error', text: errorMessageTh(e, 'บันทึกผลไม่สำเร็จ') };
   } finally {
@@ -60,8 +72,9 @@ async function confirm() {
   }
 }
 
-const approveLabel = computed(() => (secondStage.value ? 'อนุญาต' : 'ตรวจสอบถูกต้อง'));
-const rejectLabel = computed(() => (secondStage.value ? 'ไม่อนุญาต' : 'ไม่ผ่านการตรวจสอบ'));
+async function guard(action: () => Promise<void>) {
+  try { await action(); } catch (e) { notice.value = { kind: 'error', text: errorMessageTh(e, 'ดำเนินการไม่สำเร็จ') }; }
+}
 
 onMounted(load);
 </script>
@@ -69,9 +82,9 @@ onMounted(load);
 <template>
   <section>
     <PageHeader
-      eyebrow="ผู้ตรวจสอบ / ผู้อำนวยการ"
+      eyebrow="ผู้ตรวจสอบ / ผู้อนุมัติ"
       title="ใบลารอพิจารณา"
-      subtitle="ขั้นที่ 1 ผู้ตรวจสอบตรวจความถูกต้อง · ขั้นที่ 2 ผู้อำนวยการอนุญาต ทุกการตัดสินถูกบันทึกประวัติ และไม่สามารถพิจารณาใบลาของตนเองได้"
+      subtitle="ขั้นที่ 1 ผู้ตรวจสอบตรวจความถูกต้อง · ขั้นที่ 2 สั่งอนุญาตหรือไม่อนุญาต ทุกการตัดสินต้องเซ็นชื่อ ถูกบันทึกประวัติ และไม่สามารถพิจารณาใบลาของตนเองได้"
     />
     <p v-if="notice" class="callout" :role="notice.kind === 'error' ? 'alert' : 'status'">{{ notice.text }}</p>
 
@@ -84,7 +97,7 @@ onMounted(load);
         <p v-if="data.rows.length === 0" class="state state--empty">ไม่มีใบลารอพิจารณาในขั้นนี้</p>
         <div v-else class="table-scroll">
           <table class="data-table">
-            <thead><tr><th class="sticky-col">ผู้ลา</th><th>ประเภท</th><th>วันที่ลา</th><th>วัน</th><th>เหตุผล</th><th>การพิจารณา</th></tr></thead>
+            <thead><tr><th class="sticky-col">ผู้ลา</th><th>ประเภท</th><th>วันที่ลา</th><th>วัน</th><th>รายละเอียด</th><th>การพิจารณา</th></tr></thead>
             <tbody>
               <tr v-for="r in data.rows" :key="r.requestUid">
                 <td class="sticky-col"><strong>{{ r.employeeName ?? 'ไม่พบข้อมูลพนักงาน' }}</strong><br /><span class="muted">{{ r.employeeId }}</span></td>
@@ -92,14 +105,18 @@ onMounted(load);
                 <td>{{ r.dateLabel }}<br /><span class="muted">{{ r.partLabel }}</span></td>
                 <td>{{ r.days }}</td>
                 <td>
-                  {{ r.reason ?? '—' }}
+                  <span class="muted">เหตุผล:</span> {{ r.reason ?? '—' }}<br />
+                  <span class="muted">ติดต่อ:</span> {{ r.contactAddress }} · {{ r.contactPhone }}
                   <template v-if="r.checker"><br /><span class="muted">ผู้ตรวจสอบ: {{ r.checker.name ?? '' }} — ตรวจสอบแล้ว<template v-if="r.checker.note"> ({{ r.checker.note }})</template></span></template>
+                  <template v-if="r.attachments.length"><br /><span class="muted">แนบ:</span>
+                    <button v-for="a in r.attachments" :key="a.attachmentUid" type="button" class="link" @click="guard(() => downloadLeaveRequestAttachment(r.requestUid, a.attachmentUid, a.fileName))">{{ a.fileName }}</button></template>
+                  <br /><button type="button" class="link" @click="guard(() => openLeaveRequestForm(r.requestUid))">ดูแบบฟอร์ม (PDF)</button>
                 </td>
                 <td class="decide">
-                  <input v-model="notes[r.requestUid]" class="note" type="text" maxlength="200" placeholder="ความเห็น (ไม่บังคับ)" :aria-label="`ความเห็นสำหรับ ${r.employeeName ?? ''}`" />
+                  <input v-model="notes[r.requestUid]" class="note" type="text" maxlength="200" :placeholder="secondStage ? 'คำสั่ง/ข้อความ (ไม่บังคับ)' : 'ความเห็นผู้บังคับบัญชา (ไม่บังคับ)'" :aria-label="`ความเห็นสำหรับ ${r.employeeName ?? ''}`" />
                   <span class="actions">
-                    <button type="button" class="btn btn--primary" :disabled="busy" @click="pending = { row: r, action: 'approve' }">{{ approveLabel }}</button>
-                    <button type="button" class="btn" :disabled="busy" @click="pending = { row: r, action: 'reject' }">{{ rejectLabel }}</button>
+                    <button type="button" class="btn btn--primary" :disabled="busy" @click="ask(r, 'approve')">{{ approveLabel }}</button>
+                    <button type="button" class="btn" :disabled="busy" @click="ask(r, 'reject')">{{ rejectLabel }}</button>
                   </span>
                 </td>
               </tr>
@@ -112,7 +129,7 @@ onMounted(load);
     <ConfirmDialog
       :open="pending !== null"
       :title="pending?.action === 'reject' ? `ยืนยัน: ${rejectLabel}` : `ยืนยัน: ${approveLabel}`"
-      :confirm-label="pending?.action === 'reject' ? 'ยืนยันไม่อนุมัติ' : 'ยืนยัน'"
+      :confirm-label="pending?.action === 'reject' ? 'เซ็นและยืนยันไม่อนุมัติ' : 'เซ็นและยืนยัน'"
       :busy="busy"
       @cancel="pending = null"
       @confirm="confirm"
@@ -123,7 +140,13 @@ onMounted(load);
         <dt>วันที่</dt><dd>{{ pending.row.dateLabel }} · {{ pending.row.days }} วัน</dd>
         <template v-if="notes[pending.row.requestUid]?.trim()"><dt>ความเห็น</dt><dd>{{ notes[pending.row.requestUid] }}</dd></template>
       </dl>
+      <SignaturePad v-model="signature" label="ลงชื่อผู้พิจารณา" />
+      <p v-if="needSignature && !signature" class="callout" role="alert">กรุณาเซ็นชื่อก่อนยืนยัน</p>
       <p v-if="pending?.action === 'approve' && secondStage" class="muted">การอนุญาตจะบันทึกวันลาที่ได้รับอนุมัติเข้าระบบ และคำนวณข้อมูลเข้างานของวันนั้นใหม่</p>
     </ConfirmDialog>
   </section>
 </template>
+
+<style scoped>
+.link { background: none; border: 0; color: var(--navy-3, #1d4ed8); text-decoration: underline; cursor: pointer; padding: 0 0.3rem; font: inherit; }
+</style>

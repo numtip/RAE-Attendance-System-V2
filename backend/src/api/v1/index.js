@@ -158,6 +158,8 @@ function createV1Router(container) {
   router.get('/leave-requests/inbox', authenticate, leaveRequests.inbox);
   router.post('/leave-requests/:requestUid/decision', authenticate, leaveRequests.decide);
   router.post('/leave-requests/:requestUid/cancel', authenticate, leaveRequests.cancel);
+  router.get('/leave-requests/:requestUid/form', authenticate, leaveRequests.form);
+  router.get('/leave-requests/:requestUid/attachments/:attachmentUid', authenticate, leaveRequests.attachment);
 
   router.get('/reports/organization/export', authenticate, reports.organizationExport);
   router.get('/reports/organization', authenticate, reports.organization);

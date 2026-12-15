@@ -208,8 +208,8 @@ export const api = {
   leaveRequestsMine: () => apiRequest<{ rows: import('./types').LeaveRequestRow[] }>('/leave-requests/mine'),
   leaveRequestInbox: (stage?: 0 | 1) =>
     apiRequest<import('./types').LeaveRequestInbox>(`/leave-requests/inbox${stage === undefined ? '' : `?stage=${stage}`}`),
-  leaveRequestDecide: (requestUid: string, action: 'approve' | 'reject', note?: string) =>
-    apiRequest<import('./types').LeaveRequestDecisionResult>(`/leave-requests/${encodeURIComponent(requestUid)}/decision`, { method: 'POST', body: { action, ...(note ? { note } : {}) } }),
+  leaveRequestDecide: (requestUid: string, action: 'approve' | 'reject', signature: string, note?: string) =>
+    apiRequest<import('./types').LeaveRequestDecisionResult>(`/leave-requests/${encodeURIComponent(requestUid)}/decision`, { method: 'POST', body: { action, signature, ...(note ? { note } : {}) } }),
   leaveRequestCancel: (requestUid: string) =>
     apiRequest<import('./types').LeaveRequestRow>(`/leave-requests/${encodeURIComponent(requestUid)}/cancel`, { method: 'POST' }),
   leaveMonthlyReport: (query: import('./types').LeaveReportQuery) =>
@@ -219,6 +219,32 @@ export const api = {
   personalReport: (year: number, month: number) =>
     apiRequest<import('./types').PersonalReport>(`/reports/personal?year=${year}&month=${month}`),
 };
+
+/** Opens the printed leave form (PDF) in a new tab. The request needs the bearer token, so it goes through fetch. */
+export async function openLeaveRequestForm(requestUid: string): Promise<void> {
+  const blob = await fetchLeaveRequestFile(`/leave-requests/${encodeURIComponent(requestUid)}/form`);
+  const url = URL.createObjectURL(blob);
+  window.open(url, '_blank', 'noopener');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export async function downloadLeaveRequestAttachment(requestUid: string, attachmentUid: string, fileName: string): Promise<void> {
+  const blob = await fetchLeaveRequestFile(`/leave-requests/${encodeURIComponent(requestUid)}/attachments/${encodeURIComponent(attachmentUid)}`);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+async function fetchLeaveRequestFile(path: string): Promise<Blob> {
+  if (isReviewFixtureMode) throw new ApiError(501, 'NOT_AVAILABLE_IN_REVIEW', 'ไฟล์และแบบฟอร์มพิมพ์ไม่มีในโหมดตรวจสอบหน้าจอ');
+  const token = getAccessToken();
+  const response = await fetch(`${API_BASE}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!response.ok) throw new ApiError(response.status, response.status === 403 ? 'FORBIDDEN' : 'DOWNLOAD_FAILED', 'Download failed');
+  return response.blob();
+}
 
 export async function downloadPersonalReport(year: number, month: number, format: 'pdf' | 'xlsx'): Promise<void> {
   return downloadReport('personal', year, month, format);

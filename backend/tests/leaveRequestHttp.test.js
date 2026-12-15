@@ -1,23 +1,54 @@
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const test = require('node:test');
+const zlib = require('node:zlib');
 
 process.env.JWT_SECRET = 'test-only-secret';
 process.env.DATA_SOURCE = 'fixture';
 
+const fixtures = require('../src/dev/fixtures');
 const { createApp } = require('../src/app');
+
+// node --test runs each file in its own process, so adding a contract employee here cannot leak into other suites.
+fixtures.employees.push({
+  employeeUid: '44444444-4444-4444-4444-444444444444', employeeId: 'E-CONTRACT', firstNameTh: 'จ้างเหมา', lastNameTh: 'ตัวอย่าง',
+  email: 'contract@example.test', passwordHash: fixtures.employees[0].passwordHash, department: 'ภาควิชา', position: 'เจ้าหน้าที่ธุรการ',
+  employeeType: 'contract', status: 'active', role: 'user', lockedUntil: null,
+});
+
+function crc32(buf) {
+  let c; let crc = 0xffffffff;
+  for (let n = 0; n < buf.length; n += 1) { c = (crc ^ buf[n]) & 0xff; for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crc = (crc >>> 8) ^ c; }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function chunk(type, data) {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+}
+function png() {
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(40, 0); ihdr.writeUInt32BE(16, 4); ihdr[8] = 8;
+  const raw = Buffer.alloc(41 * 16, 0x80);
+  for (let y = 0; y < 16; y += 1) raw[y * 41] = 0;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const SIG = `data:image/png;base64,${png().toString('base64')}`;
 
 function listen(app) {
   const server = http.createServer(app);
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port })));
 }
 
-async function api(port, method, path, { token, body } = {}) {
-  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+async function raw(port, method, path, { token, body } = {}) {
+  return fetch(`http://127.0.0.1:${port}${path}`, {
     method,
     headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
+}
+async function api(port, method, path, options) {
+  const response = await raw(port, method, path, options);
   return { status: response.status, body: await response.json() };
 }
 
@@ -27,40 +58,92 @@ async function login(port, email) {
   return result.body.data.accessToken;
 }
 
+function nextWorkday(offset) {
+  const date = new Date(Date.now() + offset * 86400000);
+  while (date.getUTCDay() === 0 || date.getUTCDay() === 6) date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
 test('leave request routes require a session', async (t) => {
   const { server, port } = await listen(createApp());
   t.after(() => server.close());
   for (const [method, path] of [['POST', '/api/v1/leave-requests'], ['GET', '/api/v1/leave-requests/mine'], ['GET', '/api/v1/leave-requests/inbox'],
-    ['POST', '/api/v1/leave-requests/x/decision'], ['POST', '/api/v1/leave-requests/x/cancel']]) {
+    ['POST', '/api/v1/leave-requests/x/decision'], ['POST', '/api/v1/leave-requests/x/cancel'], ['GET', '/api/v1/leave-requests/x/form'],
+    ['GET', '/api/v1/leave-requests/x/attachments/y']]) {
     assert.equal((await api(port, method, path)).status, 401, `${method} ${path}`);
   }
 });
 
-test('an employee submits, sees it in mine, cannot see an inbox, and cannot decide', async (t) => {
+test('staff who are not พนักงานส่วนงานจ้างเหมา are told to use the ERP (403)', async (t) => {
   const { server, port } = await listen(createApp());
   t.after(() => server.close());
-  const token = await login(port, 'user@example.test');
-  const date = new Date(Date.now() + 14 * 86400000);
-  while (date.getUTCDay() === 0 || date.getUTCDay() === 6) date.setUTCDate(date.getUTCDate() + 1);
-  const day = date.toISOString().slice(0, 10);
+  const token = await login(port, 'user@example.test'); // employee_type = department
+  const day = nextWorkday(14);
+  const result = await api(port, 'POST', '/api/v1/leave-requests', {
+    token, body: { leaveType: 'vacation', startDate: day, endDate: day, contactAddress: 'x', contactPhone: '0812345678', signature: SIG },
+  });
+  assert.equal(result.status, 403);
+  assert.equal(result.body.error.code, 'LEAVE_REQUEST_NOT_ELIGIBLE');
+});
 
-  const created = await api(port, 'POST', '/api/v1/leave-requests', { token, body: { leaveType: 'vacation', startDate: day, endDate: day } });
-  assert.equal(created.status, 201);
-  assert.equal(created.body.data.status, 'pending_checker');
+test('a contract employee submits with a signature and an attachment; an admin verifies, approves and prints the form', async (t) => {
+  const { server, port } = await listen(createApp());
+  t.after(() => server.close());
+  const token = await login(port, 'contract@example.test');
+  const adminToken = await login(port, 'admin@example.test');
+  const other = await login(port, 'user@example.test');
+  const day = nextWorkday(14);
 
   const invalid = await api(port, 'POST', '/api/v1/leave-requests', { token, body: { leaveType: 'nope', startDate: day, endDate: day } });
   assert.equal(invalid.status, 400);
 
-  const mine = await api(port, 'GET', '/api/v1/leave-requests/mine', { token });
-  assert.equal(mine.body.data.rows.length, 1);
+  const file = { fileName: 'cert.pdf', contentType: 'application/pdf', dataBase64: Buffer.from('%PDF-1.4 test').toString('base64') };
+  const created = await api(port, 'POST', '/api/v1/leave-requests', {
+    token, body: { leaveType: 'vacation', startDate: day, endDate: day, contactAddress: '1 ถนนทดสอบ', contactPhone: '081-234-5678', signature: SIG, attachments: [file] },
+  });
+  assert.equal(created.status, 201);
+  const { requestUid } = created.body.data;
+  assert.equal(created.body.data.status, 'pending_checker');
+  assert.equal(created.body.data.attachments.length, 1);
+
+  assert.equal((await api(port, 'GET', '/api/v1/leave-requests/mine', { token })).body.data.rows.length, 1);
   assert.equal((await api(port, 'GET', '/api/v1/leave-requests/inbox', { token })).body.data.rows.length, 0);
+  assert.equal((await api(port, 'GET', '/api/v1/leave-requests/inbox', { token: other })).body.data.rows.length, 0);
+  assert.equal((await api(port, 'POST', `/api/v1/leave-requests/${requestUid}/decision`, { token, body: { action: 'approve', signature: SIG } })).status, 403, 'not your own');
+  assert.equal((await api(port, 'POST', `/api/v1/leave-requests/${requestUid}/decision`, { token: other, body: { action: 'approve', signature: SIG } })).status, 403);
 
-  const own = await api(port, 'POST', `/api/v1/leave-requests/${created.body.data.requestUid}/decision`, { token, body: { action: 'approve' } });
-  assert.equal(own.status, 403);
-  const adminToken = await login(port, 'admin@example.test');
-  const byAdmin = await api(port, 'POST', `/api/v1/leave-requests/${created.body.data.requestUid}/decision`, { token: adminToken, body: { action: 'approve' } });
-  assert.equal(byAdmin.status, 403, 'an admin is not an approver');
+  const inbox = await api(port, 'GET', '/api/v1/leave-requests/inbox?stage=0', { token: adminToken });
+  assert.equal(inbox.body.data.rows.length, 1);
+  assert.equal((await api(port, 'POST', `/api/v1/leave-requests/${requestUid}/decision`, { token: adminToken, body: { action: 'approve' } })).status, 400, 'a signature is required');
+  const verified = await api(port, 'POST', `/api/v1/leave-requests/${requestUid}/decision`, { token: adminToken, body: { action: 'approve', signature: SIG, note: 'ถูกต้อง' } });
+  assert.equal(verified.body.data.request.status, 'pending_director');
+  const decided = await api(port, 'POST', `/api/v1/leave-requests/${requestUid}/decision`, { token: adminToken, body: { action: 'approve', signature: SIG } });
+  assert.equal(decided.body.data.request.status, 'approved');
 
-  const cancelled = await api(port, 'POST', `/api/v1/leave-requests/${created.body.data.requestUid}/cancel`, { token });
-  assert.equal(cancelled.body.data.status, 'cancelled');
+  const form = await raw(port, 'GET', `/api/v1/leave-requests/${requestUid}/form`, { token });
+  assert.equal(form.status, 200);
+  assert.equal(form.headers.get('content-type'), 'application/pdf');
+  assert.equal(form.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(Buffer.from(await form.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+  assert.equal((await raw(port, 'GET', `/api/v1/leave-requests/${requestUid}/form`, { token: other })).status, 403);
+
+  const download = await raw(port, 'GET', `/api/v1/leave-requests/${requestUid}/attachments/${created.body.data.attachments[0].attachmentUid}`, { token: adminToken });
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get('content-disposition'), /^attachment; /);
+  assert.equal(Buffer.from(await download.arrayBuffer()).toString(), '%PDF-1.4 test');
+});
+
+test('a request larger than the default JSON limit but within the attachment limit is accepted on this route only', async (t) => {
+  const { server, port } = await listen(createApp());
+  t.after(() => server.close());
+  const token = await login(port, 'contract@example.test');
+  const day = nextWorkday(21);
+  const big = Buffer.concat([Buffer.from('%PDF-1.4'), Buffer.alloc(1500 * 1024)]).toString('base64'); // ~2 MB of base64, over the 1 MB default
+  const result = await api(port, 'POST', '/api/v1/leave-requests', {
+    token, body: { leaveType: 'sick', startDate: day, endDate: day, contactAddress: 'x', contactPhone: '0812345678', signature: SIG, attachments: [{ fileName: 'big.pdf', contentType: 'application/pdf', dataBase64: big }] },
+  });
+  assert.equal(result.status, 201);
+  const elsewhere = await api(port, 'POST', '/api/v1/auth/login', { body: { email: 'a'.repeat(1_100_000), password: 'x' } });
+  // The existing error handler reports body-parser's 413 as a 500; either way the larger limit is not granted here.
+  assert.ok([413, 500].includes(elsewhere.status), `other routes keep the 1 MB limit (got ${elsewhere.status})`);
 });

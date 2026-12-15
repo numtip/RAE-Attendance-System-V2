@@ -3,5 +3,6 @@
 -- them separately and deliberately if the approvals themselves must be undone:
 --   DELETE FROM employee_leave_record WHERE source_system = 'leave_request';
 DROP TABLE IF EXISTS leave_request_audit;
+DROP TABLE IF EXISTS leave_request_attachment;
 DROP TABLE IF EXISTS leave_request;
 DELETE FROM schema_migrations WHERE version = '038_leave_request.sql';

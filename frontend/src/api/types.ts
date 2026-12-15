@@ -653,9 +653,16 @@ export interface BulkEligibilityResult { requested: number; changed: number; unc
 export type LeaveRequestStatus = 'pending_checker' | 'pending_director' | 'approved' | 'rejected' | 'cancelled';
 export interface LeaveRequestDecisionInfo {
   name: string | null;
+  position: string | null;
   decision: 'verified' | 'failed' | 'approved' | 'rejected';
   note: string | null;
   at: string | null;
+}
+export interface LeaveRequestAttachment {
+  attachmentUid: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
 }
 export interface LeaveRequestRow {
   requestUid: string;
@@ -671,13 +678,21 @@ export interface LeaveRequestRow {
   partLabel: string;
   days: number;
   reason: string | null;
+  contactAddress: string;
+  contactPhone: string;
   status: LeaveRequestStatus;
   statusLabel: string;
   createdAt: string | null;
+  attachments: LeaveRequestAttachment[];
   checker: LeaveRequestDecisionInfo | null;
   director: LeaveRequestDecisionInfo | null;
   mine: boolean;
   stage?: 0 | 1;
+}
+export interface LeaveRequestAttachmentInput {
+  fileName: string;
+  contentType: 'application/pdf' | 'image/jpeg' | 'image/png';
+  dataBase64: string;
 }
 export interface LeaveRequestInput {
   leaveType: 'personal' | 'sick' | 'vacation';
@@ -685,6 +700,10 @@ export interface LeaveRequestInput {
   endDate: string;
   dayPart?: 'FULL' | 'AM' | 'PM';
   reason?: string;
+  contactAddress: string;
+  contactPhone: string;
+  signature: string;
+  attachments?: LeaveRequestAttachmentInput[];
 }
 export interface LeaveRequestInbox {
   stage: 0 | 1 | null;

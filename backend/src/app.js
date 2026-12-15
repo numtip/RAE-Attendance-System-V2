@@ -9,6 +9,8 @@ function createApp(options = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use('/api/v1/attendance/hip', express.json({ limit: '10mb' }));
+  // A leave request may carry up to three 2 MB attachments as base64; only this one route gets the larger body.
+  app.post('/api/v1/leave-requests', express.json({ limit: '9mb' }));
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '32kb' }));
   app.use('/api/v1', createV1Router(container));
