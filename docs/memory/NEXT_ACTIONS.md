@@ -1,3 +1,19 @@
+# Next actions — as of 2026-12-17 (supersedes the 2026-12-08 table below where they differ)
+
+**Gate:** `DAY_20261217_CLOSED`. Production `dark-0daa418` = `main` `0daa418` (PRs #148, #151–#153 are live). See `docs/memory/STATUS.md`.
+
+| # | Action | Who | Notes |
+|---|---|---|---|
+| 1 | Set the leave approval committee for the 3 กอง | owner | `/leave/committee`. Seat 4 (ผู้บังคับบัญชาระดับสูง) is required per กอง; until then contract staff cannot file |
+| 2 | Click through request → 4 seats → approval with real accounts | owner | Request form "ตอนที่ 4" table, inbox tabs per seat, final approval writing leave days, printed PDF (**page 2 never viewed**). Use a test request and cancel it |
+| 3 | Run the read-only 2569 dry run | engineering, **needs approval** | `npm run attendance:r1-dry-run -- 2026`; R1 is now deployed. Compare with the simulation in STATUS (2026-12-08) |
+| 4 | Decide whether to backfill 2569 under R1 | owner | Plan: `docs/AR-0001-R1_BACKFILL_PLAN.md`; the apply step is not written. Stored rows stay on AR-0001 until then |
+| 5 | Confirm the R1 window boundaries in HIP | owner | 12:00, 14:00, 05:00, 23:30 assumed inclusive |
+| 6 | Merge PR #150 (docs correction for 8 Dec) | owner | Open; edits older sections of these files |
+| 7 | Remaining items from the 2026-12-08 table (October reconciliation, day-close job, admin time-correction screen, monthly report form, device pull, notifications, 13-digit history check) | as listed | Unchanged |
+
+---
+
 # Next actions — as of 2026-12-08 (current)
 
 **Gate:** `DAY_20261208_CLOSED`. Production unchanged (`dark-5b5ec41`, `main` `fd42650`). PR #148
