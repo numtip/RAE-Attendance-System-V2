@@ -50,13 +50,20 @@ The SPA may hide a control. That is UX. The review fixture refuses another perso
 
 ## Exception: leave-request approval
 
-Leave requests (`/api/v1/leave-requests`, พนักงานส่วนงานจ้างเหมา only) have their own approver rule, decided by the owner on 2026-12-15, and it is deliberately **not** derived from `resolveScope`:
+Leave requests (`/api/v1/leave-requests`, พนักงานส่วนงานจ้างเหมา only) are approved by the unit's **คณะกรรมการผู้อนุญาต/เห็นชอบ/ตรวจสอบ** (migration 039). The rule is deliberately **not** derived from `resolveScope` or from the account role: what decides is a *seat* on the committee of the requester's กอง (`employee_org_membership`, one of the three divisions).
 
-| Role | Stage 0 (checker) | Stage 1 (order) |
+| Stage | Seat | Wording of the decision |
 |---|---|---|
-| `ADMIN` | any request | any request |
-| `MANAGER` | requests of people in their org-unit grants | no |
-| `EXECUTIVE` | **no, for now** (built behind `executiveApproval`, off) | **no, for now** |
-| `EMPLOYEE` | no | no |
+| 1 | ผู้ตรวจสอบระดับงาน/สาขา/หลักสูตร | ตรวจสอบแล้ว / ไม่ผ่านการตรวจสอบ |
+| 2 | หัวหน้าผู้ตรวจสอบระดับหน่วยงาน | ตรวจสอบแล้ว / ไม่ผ่านการตรวจสอบ |
+| 3 | ผู้บังคับบัญชาระดับต้น | เห็นชอบ / ไม่เห็นชอบ |
+| 4 | ผู้บังคับบัญชาระดับสูง (final) | อนุญาต / ไม่อนุญาต |
 
-The owner will re-enable executive approval later; until then an executive with an organization grant keeps the *data* scope described above but cannot decide a leave request. An admin can sign both stages of one request; anyone else who signs stage 0 cannot also sign stage 1. Nobody decides their own request. The server enforces all of this; the SPA only hides links.
+- **Who sets the committee:** only `ADMIN` (the owner), per กอง, through `PUT /api/v1/leave-requests/committees/:unitCode`; every change is audited (`leave_approval_committee_audit`). One person holds at most one seat per กอง.
+- **Who may decide a request:** the person the request's committee snapshot names for the stage it is waiting at, **or an `ADMIN`** (the owner may cover any seat, e.g. an absent assignee; they sign in their own name). Account roles `MANAGER` and `EXECUTIVE` carry **no** approval power of their own here — they decide only if they hold a seat. This replaces the 2026-12-15 rule (admin both stages, manager stage 0, executive off).
+- **Snapshot:** the committee is copied into `leave_request_stage` when the request is filed (name and position as they were). Changing the committee later never moves a request already in flight.
+- **Skipped seats:** seats 1-3 may be empty (skipped); seat 4 is required — a กอง without it refuses new requests with `409 COMMITTEE_NOT_CONFIGURED`. A requester who holds a seat in their own กอง is left out of their own request.
+- **Visibility:** the requester, an `ADMIN`, and anyone seated on that request's snapshot may open it, its form and its attachments. Nobody decides their own request.
+- Requests written by migration 038 (`pending_checker` / `pending_director`) can still be read, printed and cancelled but not decided (`409 LEGACY_REQUEST`).
+
+The server enforces all of this; the SPA only hides links.

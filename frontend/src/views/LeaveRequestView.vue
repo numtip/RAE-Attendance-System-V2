@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { api, downloadLeaveRequestAttachment, openLeaveRequestForm } from '../api/client';
-import type { LeaveRequestAttachmentInput, LeaveRequestRow } from '../api/types';
+import type { LeaveMyCommittee, LeaveRequestAttachmentInput, LeaveRequestRow } from '../api/types';
 import AsyncState from '../components/AsyncState.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
+import LeaveCommitteeTable from '../components/LeaveCommitteeTable.vue';
 import PageHeader from '../components/PageHeader.vue';
 import SignaturePad from '../components/SignaturePad.vue';
 import ThaiDateInput from '../components/ThaiDateInput.vue';
@@ -32,9 +33,11 @@ const error = ref<string | null>(null);
 const rows = ref<LeaveRequestRow[]>([]);
 const cancelling = ref<LeaveRequestRow | null>(null);
 const cancelBusy = ref(false);
+const committee = ref<LeaveMyCommittee | null>(null);
 
 const singleDay = computed(() => startDate.value === endDate.value);
 const problem = computed(() => {
+  if (committee.value && !committee.value.ready) return committee.value.problem ?? 'ยังไม่มีคณะกรรมการพิจารณาใบลา';
   if (endDate.value < startDate.value) return 'วันที่สิ้นสุดต้องไม่ก่อนวันที่เริ่ม';
   if (dayPart.value !== 'FULL' && !singleDay.value) return 'การลาครึ่งวันต้องเป็นวันเดียว';
   if (reason.value.length > 200) return 'เหตุผลยาวเกิน 200 ตัวอักษร';
@@ -75,9 +78,17 @@ function toBase64(file: File): Promise<string> {
   });
 }
 
+async function loadCommittee() {
+  try {
+    committee.value = await api.leaveRequestCommittee();
+  } catch {
+    committee.value = null; // the form still works; the server refuses a request that has no committee
+  }
+}
 async function load() {
   loading.value = true;
   error.value = null;
+  void loadCommittee();
   try {
     rows.value = (await api.leaveRequestsMine()).rows;
   } catch (e) {
@@ -101,7 +112,7 @@ async function submit() {
       contactAddress: contactAddress.value.trim(), contactPhone: contactPhone.value.trim(), signature: signature.value,
       ...(reason.value.trim() ? { reason: reason.value.trim() } : {}), ...(attachments.length ? { attachments } : {}),
     });
-    notice.value = { kind: 'ok', text: `ส่งใบลาแล้ว (${created.days} วันทำการ) — รอผู้ตรวจสอบพิจารณา` };
+    notice.value = { kind: 'ok', text: `ส่งใบลาแล้ว (${created.days} วันทำการ) — รอ${created.statusLabel.replace(/^รอ/, '')}พิจารณา` };
     reason.value = '';
     signature.value = '';
     files.value = [];
@@ -133,7 +144,8 @@ async function guard(action: () => Promise<void>) {
   try { await action(); } catch (e) { notice.value = { kind: 'error', text: errorMessageTh(e, 'ดำเนินการไม่สำเร็จ') }; }
 }
 
-const canCancel = (r: LeaveRequestRow) => r.status === 'pending_checker' || r.status === 'pending_director';
+const canCancel = (r: LeaveRequestRow) => r.status === 'pending' || r.status === 'pending_checker' || r.status === 'pending_director';
+const committeeRows = computed(() => (committee.value?.rows ?? []).map((r) => ({ stage: r.stage, roleCode: r.roleCode, roleLabel: r.roleLabel, name: r.name, position: r.position, format: r.format })));
 const chipClass = (r: LeaveRequestRow) => (r.status === 'approved' ? 'chip--ok' : r.status === 'rejected' || r.status === 'cancelled' ? 'chip--muted' : 'chip--late');
 const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
 
@@ -145,8 +157,14 @@ onMounted(load);
     <PageHeader
       eyebrow="การลา · พนักงานส่วนงานจ้างเหมา"
       title="ยื่นใบลา"
-      subtitle="ใช้แทนแบบใบลาป่วย ลากิจส่วนตัว และแบบใบลาพักผ่อน ใบลาจะผ่านผู้ตรวจสอบและผู้อำนวยการตามลำดับ วันลาจะถูกนับก็ต่อเมื่อได้รับอนุมัติขั้นสุดท้ายแล้วเท่านั้น วันเสาร์-อาทิตย์และวันหยุดไม่ถูกนับเป็นวันลา"
+      subtitle="ใช้แทนแบบใบลาป่วย ลากิจส่วนตัว และแบบใบลาพักผ่อน ใบลาจะผ่านคณะกรรมการผู้ตรวจสอบ เห็นชอบ และอนุญาตของกองตามลำดับ วันลาจะถูกนับก็ต่อเมื่อได้รับอนุมัติขั้นสุดท้ายแล้วเท่านั้น วันเสาร์-อาทิตย์และวันหยุดไม่ถูกนับเป็นวันลา"
     />
+
+    <LeaveCommitteeTable
+      :rows="committeeRows"
+      :empty="committee?.problem ?? 'กำลังโหลดคณะกรรมการ…'"
+    />
+    <p v-if="committee && !committee.ready" class="callout" role="alert">{{ committee.problem }} — ติดต่อผู้ดูแลระบบเพื่อกำหนดคณะกรรมการ</p>
 
     <form class="card request-form" novalidate @submit.prevent="submit">
       <label class="field">
@@ -210,9 +228,10 @@ onMounted(load);
               <td>{{ r.days }}</td>
               <td><span class="chip" :class="chipClass(r)">{{ r.statusLabel }}</span></td>
               <td>
+                <template v-for="st in r.stages.filter((x) => x.decision)" :key="st.stage">{{ st.roleLabel }}: {{ st.decisionLabel }}<template v-if="st.signer?.name"> ({{ st.signer.name }})</template><template v-if="st.note"> — {{ st.note }}</template><br /></template>
                 <template v-if="r.checker">ผู้ตรวจสอบ: {{ r.checker.decision === 'verified' ? 'ตรวจสอบแล้ว' : 'ไม่ผ่านการตรวจสอบ' }}<template v-if="r.checker.note"> — {{ r.checker.note }}</template><br /></template>
                 <template v-if="r.director">คำสั่ง: {{ r.director.decision === 'approved' ? 'อนุญาต' : 'ไม่อนุญาต' }}<template v-if="r.director.note"> — {{ r.director.note }}</template></template>
-                <span v-if="!r.checker && !r.director" class="muted">—</span>
+                <span v-if="!r.checker && !r.director && !r.stages.some((x) => x.decision)" class="muted">—</span>
                 <template v-if="r.attachments.length"><br /><span class="muted">แนบ {{ r.attachments.length }} ไฟล์:</span>
                   <button v-for="a in r.attachments" :key="a.attachmentUid" type="button" class="link" @click="guard(() => downloadLeaveRequestAttachment(r.requestUid, a.attachmentUid, a.fileName))">{{ a.fileName }}</button></template>
               </td>

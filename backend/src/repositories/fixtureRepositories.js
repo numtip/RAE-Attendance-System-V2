@@ -5,6 +5,7 @@ const { createAttendanceEventRepository } = require('./attendanceEventRepository
 const { LeaveRepository } = require('./leaveRepository');
 const { LeaveRecordRepository } = require('./leaveRecordRepository');
 const { LeaveRequestRepository } = require('./leaveRequestRepository');
+const { LeaveCommitteeRepository } = require('./leaveCommitteeRepository');
 const { LeaveHrRepository } = require('./leaveHrRepository');
 const { createFixtureIdentityLinkRepository } = require('./fixtureIdentityLinkRepository');
 const { createFixtureEmployeeIdentifierRepository } = require('./fixtureEmployeeIdentifierRepository');
@@ -23,6 +24,7 @@ function createFixtureRepositories() {
     leave: new LeaveRepository(fixtures.leave, fixtures.balances),
     leaveRecords,
     leaveRequests: new LeaveRequestRepository(leaveRecords),
+    leaveCommittee: new LeaveCommitteeRepository(),
     leaveHr: new LeaveHrRepository({ employees }),
     refreshTokens: createFixtureRefreshTokenRepository(),
     authLogs: {

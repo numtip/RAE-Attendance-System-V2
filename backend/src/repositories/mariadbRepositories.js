@@ -7,6 +7,7 @@ const { createEmployeeMariaDbRepository } = require('./mariadb/employeeMariaDbRe
 const { createLeaveMariaDbRepository } = require('./mariadb/leaveMariaDbRepository');
 const { createLeaveRecordMariaDbRepository } = require('./mariadb/leaveRecordMariaDbRepository');
 const { createLeaveRequestMariaDbRepository } = require('./mariadb/leaveRequestMariaDbRepository');
+const { createLeaveCommitteeMariaDbRepository } = require('./mariadb/leaveCommitteeMariaDbRepository');
 const { createLeaveHrMariaDbRepository } = require('./mariadb/leaveHrMariaDbRepository');
 const { createRefreshTokenMariaDbRepository } = require('./mariadb/refreshTokenMariaDbRepository');
 const { createAuthorizationMariaDbRepository } = require('./mariadb/authorizationMariaDbRepository');
@@ -33,6 +34,7 @@ function createMariaDbRepositories(database = config.database) {
       attendanceHolidays: blockedRepo(),
       leave: blockedRepo(),
       leaveRequests: blockedRepo(),
+      leaveCommittee: blockedRepo(),
       leaveHr: blockedRepo(),
       refreshTokens: blockedRepo(),
       authLogs: blockedRepo(),
@@ -53,6 +55,7 @@ function createMariaDbRepositories(database = config.database) {
     leave: createLeaveMariaDbRepository(pool),
     leaveRecords: createLeaveRecordMariaDbRepository(pool),
     leaveRequests: createLeaveRequestMariaDbRepository(pool),
+    leaveCommittee: createLeaveCommitteeMariaDbRepository(pool),
     leaveHr: createLeaveHrMariaDbRepository(pool),
     refreshTokens: createRefreshTokenMariaDbRepository(pool),
     authLogs: createAuthLogsMariaDbRepository(pool),
