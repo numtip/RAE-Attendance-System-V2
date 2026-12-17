@@ -12,7 +12,7 @@ by themselves. Only a deliberate backfill moves them to AR-0001-R1.
 
 ## 1. Order of approvals
 
-1. Approve and deploy PR #148 (owner). Without the deploy, nothing below can run.
+1. Deploy PR #148 (owner). The PR itself is merged (`e662e14`, 2026-12-08); the **deploy** is what is still pending, and without it nothing below can run.
 2. Run the read-only dry run (section 2) and review the totals with the owner.
 3. Approve the backup and maintenance window (section 3).
 4. Approve the apply step (section 4). **Not implemented yet**; it is a separate change that needs its own review.
