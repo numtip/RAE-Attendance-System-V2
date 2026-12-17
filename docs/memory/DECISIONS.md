@@ -422,3 +422,16 @@ national IDs, addresses, server paths, serial numbers and credentials; the secre
 Related: D-2026-10-21-08 (13-digit values in public history) is still open; checking it is a next action.
 **Grade:** `OWNER_DECISION`.
 
+
+### D-2026-12-17-01 — Leave requests are approved by the unit's committee, not by account role
+**Decision (owner):** a contract employee's leave request passes up to four seats of the กอง's committee in order
+(ตรวจสอบ, ตรวจสอบ, เห็นชอบ, อนุญาต). The owner sets the people per กอง; empty seats 1–3 are skipped, seat 4 is required.
+The committee is snapshotted when the request is filed. Only the seat the request waits at, or an ADMIN, decides.
+**Supersedes:** the 2026-12-15 approver rule (admin both stages, manager stage 0, executive off).
+**Grade:** `OWNER_DECISION`. Implemented in PR #153; recorded in `docs/AUTHORIZATION_MODEL.md`.
+
+### D-2026-12-17-02 — Deploy `main` including the previously undeployed PRs #148, #151, #152
+**Decision (owner):** deploy `main` `0daa418` to production with migrations 038 and 039. This also put AR-0001-R1
+(#148) and online leave requests (#151/#152) live. No backfill or recalculation was run; that remains a separate approval.
+**Supersedes:** the 2026-12-08 note that #148 must not be deployed without approval.
+**Grade:** `OWNER_DECISION`.
