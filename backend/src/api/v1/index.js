@@ -17,6 +17,8 @@ const { createLeaveReviewService } = require('../../services/leaveReviewService'
 const { createDivisionReportService } = require('../../services/divisionReportService');
 const { createLeaveMonthlyReportService } = require('../../services/leaveMonthlyReportService');
 const { createLeaveService } = require('../../services/leaveService');
+const { createLeaveRequestService } = require('../../services/leaveRequestService');
+const { createLeaveRequestController } = require('../../controllers/leaveRequestController');
 const { createLeaveEntitlementOverviewService } = require('../../services/leaveEntitlementOverviewService');
 const { createLeaveOwnerEntryService } = require('../../services/leaveOwnerEntryService');
 const { createLeaveBulkManagementService } = require('../../services/leaveBulkManagementService');
@@ -65,6 +67,10 @@ function createV1Router(container) {
     facescanIngestionService,
   );
   const leave = createLeaveController(leaveService, createLeaveEntitlementOverviewService(container), createLeaveOwnerEntryService(container), createLeaveBulkManagementService(container));
+  const leaveRequests = createLeaveRequestController(createLeaveRequestService({
+    ...container,
+    dayReevaluator: (reviewer, employeeUid, date) => facescanIngestionService.deriveDay(reviewer, employeeUid, date),
+  }));
   const attendanceCompute = createAttendanceComputeController(attendanceComputeService);
   const organizationReports = createOrganizationReportService(container);
   const reports = createReportController(
@@ -146,6 +152,17 @@ function createV1Router(container) {
   router.put('/leave/entitlements/:employeeUid', authenticate, leave.saveEntitlementFacts);
   router.get('/leave/balance/:employeeUid', authenticate, leave.balance);
   router.get('/leave/history/:employeeUid', authenticate, leave.history);
+
+  router.post('/leave-requests', authenticate, leaveRequests.submit);
+  router.get('/leave-requests/mine', authenticate, leaveRequests.mine);
+  router.get('/leave-requests/inbox', authenticate, leaveRequests.inbox);
+  router.get('/leave-requests/committee', authenticate, leaveRequests.myCommittee);
+  router.get('/leave-requests/committees', authenticate, leaveRequests.committees);
+  router.put('/leave-requests/committees/:unitCode', authenticate, leaveRequests.saveCommittee);
+  router.post('/leave-requests/:requestUid/decision', authenticate, leaveRequests.decide);
+  router.post('/leave-requests/:requestUid/cancel', authenticate, leaveRequests.cancel);
+  router.get('/leave-requests/:requestUid/form', authenticate, leaveRequests.form);
+  router.get('/leave-requests/:requestUid/attachments/:attachmentUid', authenticate, leaveRequests.attachment);
 
   router.get('/reports/organization/export', authenticate, reports.organizationExport);
   router.get('/reports/organization', authenticate, reports.organization);

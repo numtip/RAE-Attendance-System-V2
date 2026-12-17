@@ -1,3 +1,43 @@
+# STATUS — 2026-12-17 (supersedes the 2026-12-08 section below where they differ)
+
+**Gate:** `DAY_20261217_CLOSED`. `main` `0daa418` (PR #153) is **deployed**: `prod-dark` runs backend
+`dark-0daa418`, frontend bundle `index-CQCc1Od7.js`, schema through `039_leave_approval_committee.sql`. Health,
+the public bundle and the new routes (401 without a token) were checked through the public domain; backend log clean.
+
+**What reached production today.** PR #153 (leave approval committee) and, because they were already on `main` and
+never deployed, **#148 (AR-0001-R1 scan windows)** and **#151 / #152 (online leave requests)**. Migrations 038 and 039
+were applied for the first time (038 had never been in production; no leave request existed, so nothing was legacy).
+**No backfill, import or recalculation was run:** stored attendance rows are unchanged; rule R1 applies to scans
+imported and days re-derived from now on.
+
+## Leave approval committee (PR #153, migration 039)
+
+| Item | Implemented |
+|---|---|
+| Seats | 1 ผู้ตรวจสอบระดับงาน/สาขา/หลักสูตร → 2 หัวหน้าผู้ตรวจสอบระดับหน่วยงาน → 3 ผู้บังคับบัญชาระดับต้น (เห็นชอบ) → 4 ผู้บังคับบัญชาระดับสูง (อนุญาต, final) |
+| Set by | the owner (ADMIN) per กอง at `/leave/committee`; audited in `leave_approval_committee_audit`; one person, one seat per กอง |
+| Empty seats | 1–3 are skipped; **seat 4 is required**, else filing returns `409 COMMITTEE_NOT_CONFIGURED` |
+| Snapshot | the committee is copied into `leave_request_stage` when a request is filed; later changes never move it |
+| Who decides | the person on the snapshot at the stage the request waits at, or an ADMIN; MANAGER / EXECUTIVE have no power unless seated |
+| Effect | only the final approval writes approved `employee_leave_record` rows (unchanged) |
+| Form | PDF page 2 lists the committee with each seat's result and signature |
+
+Tests at merge: backend 740 (0 fail, 30 skipped without a database), MariaDB 11.4 leave-request suite 9/9, CI 9/9.
+
+## Not verified
+
+- **Page 2 of the printed PDF was never viewed** (no PDF renderer on the host); tests only prove 2 pages and no error.
+- No real SSO session exercised the request form, the committee page or the inbox on production.
+- **Contract staff cannot file yet:** no committee is configured (all four committee tables are empty).
+
+## Backups and rollback
+
+DB `20261217-033924-pre-leave-committee.sql.gz`; `prod-dark/docker-compose.yml.bak-pre-0daa418`;
+`prod-dark/frontend-dist.prev-0daa418`. Rollback = restore the compose file and recreate the backend, restore the
+frontend directory contents. The new tables are additive and unused by the old backend.
+
+---
+
 # STATUS — 2026-12-08
 
 **Gate:** `DAY_20261208_CLOSED`. Production unchanged: `prod-dark` still runs backend `dark-5b5ec41`

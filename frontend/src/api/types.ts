@@ -649,3 +649,108 @@ export interface ImportResult {
   findingsTruncated: boolean;
 }
 export interface BulkEligibilityResult { requested: number; changed: number; unchanged: number; failed: { employeeUid: string; code: string }[]; reference: string | null }
+
+/** `pending_checker` / `pending_director` are requests filed before the approval committee existed. */
+export type LeaveRequestStatus = 'pending' | 'pending_checker' | 'pending_director' | 'approved' | 'rejected' | 'cancelled';
+export type LeaveCommitteeRoleCode = 'section_checker' | 'unit_head_checker' | 'first_supervisor' | 'senior_supervisor';
+export type LeaveStageNo = 1 | 2 | 3 | 4;
+/** One seat of the committee on a request: who it was assigned to, and what they decided. */
+export interface LeaveRequestStage {
+  stage: LeaveStageNo;
+  roleCode: LeaveCommitteeRoleCode;
+  roleLabel: string;
+  kind: 'check' | 'endorse' | 'approve';
+  format: string;
+  assignee: { name: string | null; position: string | null };
+  decision: 'approved' | 'rejected' | null;
+  decisionLabel: string | null;
+  note: string | null;
+  signer: { name: string | null; position: string | null } | null;
+  at: string | null;
+}
+/** "ตอนที่ 4": the caller's own unit's committee, as the request form shows it. */
+export interface LeaveMyCommittee {
+  admin: boolean;
+  seats: { unitCode: string; unitNameTh: string; roleCode: LeaveCommitteeRoleCode; roleLabel: string }[];
+  unit: { code: string; nameTh: string } | null;
+  ready: boolean;
+  problem: string | null;
+  rows: { stage: LeaveStageNo; roleCode: LeaveCommitteeRoleCode; roleLabel: string; kind: 'check' | 'endorse' | 'approve'; name: string | null; position: string | null; format: string }[];
+}
+export interface LeaveCommitteeUnit {
+  code: string;
+  nameTh: string;
+  ready: boolean;
+  assignments: { roleCode: LeaveCommitteeRoleCode; stage: LeaveStageNo; roleLabel: string; kind: 'check' | 'endorse' | 'approve'; employeeUid: string | null; name: string | null; position: string | null }[];
+}
+export interface LeaveCommittees {
+  roles: { code: LeaveCommitteeRoleCode; stage: LeaveStageNo; kind: 'check' | 'endorse' | 'approve'; labelTh: string; required: boolean }[];
+  units: LeaveCommitteeUnit[];
+  candidates: { employeeUid: string; employeeId: string | null; name: string | null; position: string | null; unitCode: string | null }[];
+}
+export interface LeaveRequestDecisionInfo {
+  name: string | null;
+  position: string | null;
+  decision: 'verified' | 'failed' | 'approved' | 'rejected';
+  note: string | null;
+  at: string | null;
+}
+export interface LeaveRequestAttachment {
+  attachmentUid: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+}
+export interface LeaveRequestRow {
+  requestUid: string;
+  employeeUid: string;
+  employeeId: string | null;
+  employeeName: string | null;
+  leaveType: 'personal' | 'sick' | 'vacation';
+  typeLabel: string;
+  startDate: string;
+  endDate: string;
+  dateLabel: string;
+  dayPart: 'FULL' | 'AM' | 'PM';
+  partLabel: string;
+  days: number;
+  reason: string | null;
+  contactAddress: string;
+  contactPhone: string;
+  status: LeaveRequestStatus;
+  statusLabel: string;
+  createdAt: string | null;
+  attachments: LeaveRequestAttachment[];
+  currentStage: LeaveStageNo | null;
+  stages: LeaveRequestStage[];
+  /** Only on requests filed before the committee existed. */
+  checker: LeaveRequestDecisionInfo | null;
+  director: LeaveRequestDecisionInfo | null;
+  mine: boolean;
+  stage?: LeaveStageNo;
+}
+export interface LeaveRequestAttachmentInput {
+  fileName: string;
+  contentType: 'application/pdf' | 'image/jpeg' | 'image/png';
+  dataBase64: string;
+}
+export interface LeaveRequestInput {
+  leaveType: 'personal' | 'sick' | 'vacation';
+  startDate: string;
+  endDate: string;
+  dayPart?: 'FULL' | 'AM' | 'PM';
+  reason?: string;
+  contactAddress: string;
+  contactPhone: string;
+  signature: string;
+  attachments?: LeaveRequestAttachmentInput[];
+}
+export interface LeaveRequestInbox {
+  stage: LeaveStageNo | null;
+  counts: Record<LeaveStageNo, number>;
+  rows: LeaveRequestRow[];
+}
+export interface LeaveRequestDecisionResult {
+  request: LeaveRequestRow;
+  attendance: Record<string, number>;
+}

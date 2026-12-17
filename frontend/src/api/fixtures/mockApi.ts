@@ -531,6 +531,118 @@ function handleLeaveMonthly(role: string, year: number, month: number): import('
   };
 }
 
+// ---- leave requests (review mode): in-memory, mirrors the backend's committee rules closely enough to click through.
+type MockRequest = import('../types').LeaveRequestRow;
+type MockStage = import('../types').LeaveRequestStage;
+const MOCK_ROLES = [
+  { stage: 1, roleCode: 'section_checker', roleLabel: 'ผู้ตรวจสอบระดับงาน/สาขา/หลักสูตร', kind: 'check', name: 'นายตัวอย่าง ตรวจสอบ', position: 'นักวิชาการ' },
+  { stage: 2, roleCode: 'unit_head_checker', roleLabel: 'หัวหน้าผู้ตรวจสอบระดับหน่วยงาน', kind: 'check', name: 'นางตัวอย่าง หัวหน้างาน', position: 'หัวหน้าหน่วยงาน' },
+  { stage: 3, roleCode: 'first_supervisor', roleLabel: 'ผู้บังคับบัญชาระดับต้น', kind: 'endorse', name: 'นางสาวตัวอย่าง ผู้บังคับบัญชา', position: 'ผู้อำนวยการกอง' },
+  { stage: 4, roleCode: 'senior_supervisor', roleLabel: 'ผู้บังคับบัญชาระดับสูง', kind: 'approve', name: 'ผู้ช่วยศาสตราจารย์ ดร.ตัวอย่าง ผู้อนุญาต', position: 'ผู้อำนวยการสำนัก' },
+] as const;
+const MOCK_DECISION = { check: ['ตรวจสอบแล้ว', 'ไม่ผ่านการตรวจสอบ'], endorse: ['เห็นชอบ', 'ไม่เห็นชอบ'], approve: ['อนุญาต', 'ไม่อนุญาต'] } as const;
+const newStages = (): MockStage[] => MOCK_ROLES.map((r) => ({
+  stage: r.stage, roleCode: r.roleCode, roleLabel: r.roleLabel, kind: r.kind, format: 'โครงสร้าง', assignee: { name: r.name, position: r.position },
+  decision: null, decisionLabel: null, note: null, signer: null, at: null,
+}));
+const mockLabel = (r: MockRequest) => (r.status === 'pending' ? `รอ${r.stages.find((s) => s.stage === r.currentStage)?.roleLabel ?? 'พิจารณา'}` : MOCK_STATUS[r.status]);
+const requestStore: MockRequest[] = [{
+  requestUid: 'demo-1', employeeUid: 'demo-other', employeeId: 'S002', employeeName: 'สมหญิง ทดสอบ', leaveType: 'sick', typeLabel: 'ลาป่วย',
+  startDate: '2026-12-16', endDate: '2026-12-17', dateLabel: '16 – 17 ธ.ค. 2569 (ตัวอย่าง)', dayPart: 'FULL', partLabel: 'เต็มวัน', days: 2,
+  reason: 'ข้อมูลตัวอย่าง', contactAddress: 'ที่อยู่ตัวอย่าง', contactPhone: '081-000-0000', attachments: [],
+  status: 'pending', currentStage: 1, stages: newStages(), statusLabel: 'รอผู้ตรวจสอบระดับงาน/สาขา/หลักสูตร', createdAt: null, checker: null, director: null, mine: false,
+}];
+const MOCK_STATUS: Record<string, string> = { pending: 'รอพิจารณา', pending_checker: 'รอผู้ตรวจสอบ (ระบบเดิม)', pending_director: 'รอผู้อำนวยการ (ระบบเดิม)', approved: 'อนุมัติแล้ว', rejected: 'ไม่อนุมัติ', cancelled: 'ยกเลิกแล้ว' };
+const MOCK_TYPE: Record<string, string> = { personal: 'ลากิจ', sick: 'ลาป่วย', vacation: 'ลาพักผ่อน' };
+const MOCK_UNITS = [
+  { code: 'DIV_OFFICE', nameTh: 'กองบริหารงานสำนักวิจัยฯ' }, { code: 'DIV_RESEARCH', nameTh: 'กองบริหารงานวิจัย' }, { code: 'DIV_ACADEMIC_SERVICE', nameTh: 'กองบริหารงานบริการวิชาการ' },
+];
+function handleLeaveRequest(method: string, path: string, body: unknown): unknown {
+  const me = authFromSession();
+  // Review mode: the admin may decide at any seat (as on the server); everyone else decides nothing.
+  const isAdmin = me.role === 'admin';
+  if (method === 'GET' && path === '/leave-requests/committee') {
+    return {
+      admin: isAdmin, seats: [], unit: MOCK_UNITS[0], ready: true, problem: null,
+      rows: MOCK_ROLES.map((r) => ({ stage: r.stage, roleCode: r.roleCode, roleLabel: r.roleLabel, kind: r.kind, name: r.name, position: r.position, format: 'โครงสร้าง' })),
+    };
+  }
+  if (method === 'GET' && path === '/leave-requests/committees') {
+    if (!isAdmin) throw new ApiError(403, 'FORBIDDEN', 'Only an administrator manages the approval committee');
+    return {
+      roles: MOCK_ROLES.map((r) => ({ code: r.roleCode, stage: r.stage, kind: r.kind, labelTh: r.roleLabel, required: r.stage === 4 })),
+      units: MOCK_UNITS.map((u, i) => ({
+        ...u, ready: i === 0,
+        assignments: MOCK_ROLES.map((r) => ({ roleCode: r.roleCode, stage: r.stage, roleLabel: r.roleLabel, kind: r.kind, employeeUid: i === 0 ? `demo-${r.stage}` : null, name: i === 0 ? r.name : null, position: i === 0 ? r.position : null })),
+      })),
+      candidates: MOCK_ROLES.map((r) => ({ employeeUid: `demo-${r.stage}`, employeeId: `D00${r.stage}`, name: r.name, position: r.position, unitCode: 'DIV_OFFICE' })),
+    };
+  }
+  const save = path.match(/^\/leave-requests\/committees\/([^/]+)$/);
+  if (method === 'PUT' && save) {
+    if (!isAdmin) throw new ApiError(403, 'FORBIDDEN', 'Only an administrator manages the approval committee');
+    const unit = MOCK_UNITS.find((u) => u.code === decodeURIComponent(save[1]));
+    if (!unit) throw new ApiError(400, 'VALIDATION_ERROR', 'unit is not a known กอง');
+    const given = (body as { assignments: Record<string, string | null> }).assignments;
+    return {
+      ...unit, ready: Boolean(given.senior_supervisor),
+      assignments: MOCK_ROLES.map((r) => ({ roleCode: r.roleCode, stage: r.stage, roleLabel: r.roleLabel, kind: r.kind, employeeUid: given[r.roleCode] ?? null, name: given[r.roleCode] ? r.name : null, position: given[r.roleCode] ? r.position : null })),
+    };
+  }
+  if (method === 'POST' && path === '/leave-requests') {
+    const b = body as import('../types').LeaveRequestInput;
+    if (!b.startDate || !b.endDate || b.startDate > b.endDate) throw new ApiError(400, 'VALIDATION_ERROR', 'endDate cannot be before startDate');
+    const row: MockRequest = {
+      requestUid: crypto.randomUUID(), employeeUid: me.employeeUid, employeeId: null, employeeName: null, leaveType: b.leaveType, typeLabel: MOCK_TYPE[b.leaveType],
+      startDate: b.startDate, endDate: b.endDate, dateLabel: b.startDate === b.endDate ? b.startDate : `${b.startDate} – ${b.endDate}`, dayPart: b.dayPart ?? 'FULL',
+      partLabel: b.dayPart === 'AM' ? 'ครึ่งวันเช้า' : b.dayPart === 'PM' ? 'ครึ่งวันบ่าย' : 'เต็มวัน', days: b.dayPart && b.dayPart !== 'FULL' ? 0.5 : 1,
+      reason: b.reason ?? null, contactAddress: b.contactAddress, contactPhone: b.contactPhone,
+      attachments: (b.attachments ?? []).map((a, i) => ({ attachmentUid: `a${i}`, fileName: a.fileName, contentType: a.contentType, sizeBytes: a.dataBase64.length })),
+      status: 'pending', currentStage: 1, stages: newStages(), statusLabel: '', createdAt: null, checker: null, director: null, mine: true,
+    };
+    row.statusLabel = mockLabel(row);
+    requestStore.unshift(row);
+    return row;
+  }
+  if (method === 'GET' && path === '/leave-requests/mine') return { rows: requestStore.filter((r) => r.employeeUid === me.employeeUid) };
+  const inbox = path.match(/^\/leave-requests\/inbox(?:\?stage=([1-4]))?$/);
+  if (method === 'GET' && inbox) {
+    const stage = inbox[1] === undefined ? null : (Number(inbox[1]) as import('../types').LeaveStageNo);
+    const waiting = isAdmin ? requestStore.filter((r) => r.employeeUid !== me.employeeUid && r.status === 'pending') : [];
+    const counts = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    for (const r of waiting) counts[r.currentStage as 1 | 2 | 3 | 4] += 1;
+    return { stage, counts, rows: waiting.filter((r) => stage === null || r.currentStage === stage).map((r) => ({ ...r, stage: r.currentStage as import('../types').LeaveStageNo })) };
+  }
+  const act = path.match(/^\/leave-requests\/([^/]+)\/(decision|cancel)$/);
+  if (method === 'POST' && act) {
+    const row = requestStore.find((r) => r.requestUid === decodeURIComponent(act[1]));
+    if (!row) throw new ApiError(404, 'NOT_FOUND', 'Leave request was not found');
+    if (row.status !== 'pending') throw new ApiError(409, 'REQUEST_NOT_PENDING', 'This request is no longer waiting for a decision');
+    if (act[2] === 'cancel') {
+      if (row.employeeUid !== me.employeeUid) throw new ApiError(404, 'NOT_FOUND', 'Leave request was not found');
+      row.status = 'cancelled';
+      row.currentStage = null;
+    } else {
+      const { action, note, signature } = body as { action: 'approve' | 'reject'; note?: string; signature?: string };
+      if (!signature) throw new ApiError(400, 'VALIDATION_ERROR', 'signature is required');
+      if (row.employeeUid === me.employeeUid || !isAdmin) throw new ApiError(403, 'FORBIDDEN', 'You cannot decide this request at its current stage');
+      const stage = row.stages.find((s) => s.stage === row.currentStage) as MockStage;
+      const labels = MOCK_DECISION[stage.kind];
+      stage.decision = action === 'approve' ? 'approved' : 'rejected';
+      stage.decisionLabel = action === 'approve' ? labels[0] : labels[1];
+      stage.note = note ?? null;
+      stage.signer = { name: 'ผู้พิจารณา (ตัวอย่าง)', position: null };
+      const next = row.stages.find((s) => s.stage > stage.stage);
+      if (action === 'reject') { row.status = 'rejected'; row.currentStage = null; }
+      else if (next) row.currentStage = next.stage;
+      else { row.status = 'approved'; row.currentStage = null; }
+    }
+    row.statusLabel = mockLabel(row);
+    return act[2] === 'cancel' ? row : { request: row, attendance: {} };
+  }
+  throw new ApiError(404, 'NOT_FOUND', `Fixture route not found: ${method} ${path}`);
+}
+
 const reviewState: Record<string, 'approved' | 'rejected'> = {};
 function handleLeaveReview(filter: string, year: number, month: number): import('../types').LeaveReviewList {
   const base = [
@@ -714,6 +826,10 @@ export async function fixtureApiRequest<T>(
   const entSaveMatch = path.match(/^\/leave\/entitlements\/([^/?]+)\?year=(\d+)$/);
   if (auth && method === 'PUT' && entSaveMatch) {
     return handleSaveEntitlementFacts(authFromSession().role, decodeURIComponent(entSaveMatch[1]), options.body as import('../types').EntitlementFactsInput) as T;
+  }
+
+  if (auth && path.startsWith('/leave-requests')) {
+    return handleLeaveRequest(method, path, options.body) as T;
   }
 
   const reviewMatch = path.match(/^\/leave-review\?year=(\d+)&month=(\d+)&filter=(\w+)$/);

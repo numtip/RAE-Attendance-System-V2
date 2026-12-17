@@ -65,7 +65,9 @@ async function request(port, method, path, { token, body } = {}) {
 }
 
 function assertEnvelope(label, { status, body }) {
-  if (status === 404) {
+  // An unmounted route is answered by the notFound middleware ("Route not found").
+  // A handler may legitimately answer 404 for an unknown resource id (e.g. :requestUid).
+  if (status === 404 && (body == null || body.error?.message === 'Route not found')) {
     throw new Error(`${label}: route returned 404`);
   }
   if (body == null || typeof body !== 'object') {
