@@ -13,11 +13,19 @@ const router = useRouter();
 const employee = computed(() => getStoredEmployee());
 // The session stores only the role; the personnel type decides who may file an online leave request.
 const employeeType = ref<string | null>(null);
+// The committee decides who approves: the inbox link is for the owner (admin) and for people holding a committee seat.
+const approver = ref<{ admin: boolean; seats: number }>({ admin: false, seats: 0 });
 onMounted(async () => {
   try {
     employeeType.value = (await api.me()).employeeType;
   } catch {
     employeeType.value = null;
+  }
+  try {
+    const committee = await api.leaveRequestCommittee();
+    approver.value = { admin: committee.admin, seats: committee.seats.length };
+  } catch {
+    approver.value = { admin: false, seats: 0 };
   }
 });
 
@@ -47,8 +55,11 @@ const managementNav = computed(() => (['executive', 'manager'].includes(employee
   : []));
 // Leave review is limited to executives (the server also requires the organization grant).
 const reviewNav = computed(() => (employee.value?.role === 'executive' ? [{ name: 'leave-review', label: 'ตรวจสอบ/อนุมัติการลา' }] : []));
-// Request inbox: managers verify (stage 1), executives verify and decide (stage 2). The server enforces who may act.
-const inboxNav = computed(() => (['admin', 'manager'].includes(employee.value?.role ?? '') ? [{ name: 'leave-inbox', label: 'ใบลารอพิจารณา' }] : []));
+// Request inbox: whoever holds a seat on a unit's committee decides at that seat; the admin may cover any seat. The server enforces it.
+const inboxNav = computed(() => [
+  ...(approver.value.admin || approver.value.seats > 0 ? [{ name: 'leave-inbox', label: 'ใบลารอพิจารณา' }] : []),
+  ...(approver.value.admin ? [{ name: 'leave-committee', label: 'คณะกรรมการอนุมัติการลา' }] : []),
+]);
 const groups = computed(() => [
   { title: 'งานของฉัน', items: myNav },
   { title: 'การลา', items: leaveNav.value },

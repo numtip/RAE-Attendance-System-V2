@@ -156,6 +156,9 @@ function createV1Router(container) {
   router.post('/leave-requests', authenticate, leaveRequests.submit);
   router.get('/leave-requests/mine', authenticate, leaveRequests.mine);
   router.get('/leave-requests/inbox', authenticate, leaveRequests.inbox);
+  router.get('/leave-requests/committee', authenticate, leaveRequests.myCommittee);
+  router.get('/leave-requests/committees', authenticate, leaveRequests.committees);
+  router.put('/leave-requests/committees/:unitCode', authenticate, leaveRequests.saveCommittee);
   router.post('/leave-requests/:requestUid/decision', authenticate, leaveRequests.decide);
   router.post('/leave-requests/:requestUid/cancel', authenticate, leaveRequests.cancel);
   router.get('/leave-requests/:requestUid/form', authenticate, leaveRequests.form);

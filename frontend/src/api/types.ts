@@ -650,7 +650,44 @@ export interface ImportResult {
 }
 export interface BulkEligibilityResult { requested: number; changed: number; unchanged: number; failed: { employeeUid: string; code: string }[]; reference: string | null }
 
-export type LeaveRequestStatus = 'pending_checker' | 'pending_director' | 'approved' | 'rejected' | 'cancelled';
+/** `pending_checker` / `pending_director` are requests filed before the approval committee existed. */
+export type LeaveRequestStatus = 'pending' | 'pending_checker' | 'pending_director' | 'approved' | 'rejected' | 'cancelled';
+export type LeaveCommitteeRoleCode = 'section_checker' | 'unit_head_checker' | 'first_supervisor' | 'senior_supervisor';
+export type LeaveStageNo = 1 | 2 | 3 | 4;
+/** One seat of the committee on a request: who it was assigned to, and what they decided. */
+export interface LeaveRequestStage {
+  stage: LeaveStageNo;
+  roleCode: LeaveCommitteeRoleCode;
+  roleLabel: string;
+  kind: 'check' | 'endorse' | 'approve';
+  format: string;
+  assignee: { name: string | null; position: string | null };
+  decision: 'approved' | 'rejected' | null;
+  decisionLabel: string | null;
+  note: string | null;
+  signer: { name: string | null; position: string | null } | null;
+  at: string | null;
+}
+/** "ตอนที่ 4": the caller's own unit's committee, as the request form shows it. */
+export interface LeaveMyCommittee {
+  admin: boolean;
+  seats: { unitCode: string; unitNameTh: string; roleCode: LeaveCommitteeRoleCode; roleLabel: string }[];
+  unit: { code: string; nameTh: string } | null;
+  ready: boolean;
+  problem: string | null;
+  rows: { stage: LeaveStageNo; roleCode: LeaveCommitteeRoleCode; roleLabel: string; kind: 'check' | 'endorse' | 'approve'; name: string | null; position: string | null; format: string }[];
+}
+export interface LeaveCommitteeUnit {
+  code: string;
+  nameTh: string;
+  ready: boolean;
+  assignments: { roleCode: LeaveCommitteeRoleCode; stage: LeaveStageNo; roleLabel: string; kind: 'check' | 'endorse' | 'approve'; employeeUid: string | null; name: string | null; position: string | null }[];
+}
+export interface LeaveCommittees {
+  roles: { code: LeaveCommitteeRoleCode; stage: LeaveStageNo; kind: 'check' | 'endorse' | 'approve'; labelTh: string; required: boolean }[];
+  units: LeaveCommitteeUnit[];
+  candidates: { employeeUid: string; employeeId: string | null; name: string | null; position: string | null; unitCode: string | null }[];
+}
 export interface LeaveRequestDecisionInfo {
   name: string | null;
   position: string | null;
@@ -684,10 +721,13 @@ export interface LeaveRequestRow {
   statusLabel: string;
   createdAt: string | null;
   attachments: LeaveRequestAttachment[];
+  currentStage: LeaveStageNo | null;
+  stages: LeaveRequestStage[];
+  /** Only on requests filed before the committee existed. */
   checker: LeaveRequestDecisionInfo | null;
   director: LeaveRequestDecisionInfo | null;
   mine: boolean;
-  stage?: 0 | 1;
+  stage?: LeaveStageNo;
 }
 export interface LeaveRequestAttachmentInput {
   fileName: string;
@@ -706,8 +746,8 @@ export interface LeaveRequestInput {
   attachments?: LeaveRequestAttachmentInput[];
 }
 export interface LeaveRequestInbox {
-  stage: 0 | 1 | null;
-  counts: { 0: number; 1: number };
+  stage: LeaveStageNo | null;
+  counts: Record<LeaveStageNo, number>;
   rows: LeaveRequestRow[];
 }
 export interface LeaveRequestDecisionResult {

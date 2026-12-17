@@ -9,7 +9,8 @@ const WIDTH = RIGHT - MARGIN;
 
 /**
  * Renders the printed leave form: แบบใบลาป่วย ลากิจส่วนตัว ลาคลอดบุตร (sick/personal) or แบบใบลาพักผ่อน (vacation),
- * following the layout of the organisation's own forms on ONE A4 page. `form` is built by leaveRequestService.form():
+ * following the layout of the organisation's own forms on ONE A4 page (a second page lists the whole approval committee,
+ * "ตอนที่ 4 คณะกรรมการผู้อนุญาต/เห็นชอบ/ตรวจสอบ", when the request has one). `form` is built by leaveRequestService.form():
  * every value is already a display string; signatures are PNG buffers or null. A missing value prints as a dotted blank.
  */
 function renderLeaveRequestPdf(form) {
@@ -138,13 +139,14 @@ function draw(doc, f) {
 
   const rx = 300;
   text('ความเห็นของผู้บังคับบัญชา', rx, top, { bold: true, underline: true });
-  doc.font('S').fontSize(12).text(f.checker.note || '', rx, top + 20, { width: 245, height: 32 });
+  const opinion = [f.opinion.decisionLabel, f.opinion.note].filter(Boolean).join(' — ');
+  doc.font('S').fontSize(12).text(opinion, rx, top + 20, { width: 245, height: 32 });
   dotted(rx, RIGHT, top + 33);
   dotted(rx, RIGHT, top + 51);
-  sign(f.checker.signature, rx + 60, top + 54, 120, 30);
+  sign(f.opinion.signature, rx + 60, top + 54, 120, 30);
   field('ลงชื่อ', '', rx + 20, top + 82, 225, 12);
-  text(`(${f.checker.name ?? ''})`, rx + 20, top + 99, { width: 225, align: 'center', size: 12 });
-  text(f.checker.dateLabel ?? '', rx + 20, top + 113, { width: 225, align: 'center', size: 12 });
+  text(`(${f.opinion.name ?? ''})`, rx + 20, top + 99, { width: 225, align: 'center', size: 12 });
+  text(f.opinion.dateLabel ?? '', rx + 20, top + 113, { width: 225, align: 'center', size: 12 });
 
   // ---- checker (left) and order (right)
   const by = top + 142;
@@ -165,6 +167,40 @@ function draw(doc, f) {
   text(`(${f.director.name ?? ''})`, rx + 20, by + 93, { width: 225, align: 'center', size: 12 });
   text(f.director.dateLabel ?? '', rx + 20, by + 107, { width: 225, align: 'center', size: 12 });
 
+  text(f.footer, MARGIN, 812, { size: 9, width: WIDTH, align: 'center' });
+  if (f.committee) drawCommittee(doc, f);
+}
+
+/** Page 2: the committee the request was filed against, with each role's result and signature. */
+function drawCommittee(doc, f) {
+  doc.addPage();
+  const text = (value, x, y, o = {}) => {
+    doc.font(o.bold ? 'SB' : 'S').fontSize(o.size || 12).text(String(value ?? ''), x, y, { lineBreak: false, ...o });
+  };
+  text('ตอนที่ 4 คณะกรรมการผู้อนุญาต/เห็นชอบ/ตรวจสอบ', MARGIN, 40, { bold: true, size: 15, width: WIDTH, align: 'center', underline: true });
+  text(`${f.name ?? ''} · ${f.subject ?? ''} ${f.startLabel}${f.endLabel !== f.startLabel ? ` – ${f.endLabel}` : ''} (${f.days} วัน)`, MARGIN, 64, { width: WIDTH, align: 'center', size: 11 });
+  const widths = [24, 134, 118, 50, 80, 89];
+  const heads = ['ที่', 'ชื่อ - สกุล / ตำแหน่ง', 'ตำแหน่งการอนุญาต', 'รูปแบบ', 'ผลการพิจารณา', 'ลายมือชื่อ'];
+  const cell = (str, x, y, w, h, o = {}) => {
+    doc.rect(x, y, w, h).lineWidth(0.6).stroke();
+    doc.font(o.bold ? 'SB' : 'S').fontSize(o.size || 11).text(String(str ?? ''), x + 3, y + 4, { width: w - 6, height: h - 6, align: o.align || 'left' });
+  };
+  let y = 92;
+  let x = MARGIN;
+  heads.forEach((h, i) => { cell(h, x, y, widths[i], 22, { bold: true, align: 'center' }); x += widths[i]; });
+  y += 22;
+  f.committee.forEach((row, i) => {
+    const h = 48;
+    x = MARGIN;
+    cell(i + 1, x, y, widths[0], h, { align: 'center' }); x += widths[0];
+    cell(`${row.name}\n${row.position}`, x, y, widths[1], h); x += widths[1];
+    cell(row.roleLabel, x, y, widths[2], h); x += widths[2];
+    cell(row.format, x, y, widths[3], h, { align: 'center' }); x += widths[3];
+    cell(`${row.result}${row.dateLabel ? `\n${row.dateLabel}` : ''}`, x, y, widths[4], h, { size: 10 }); x += widths[4];
+    cell('', x, y, widths[5], h);
+    if (row.signature) doc.image(row.signature, x + 4, y + 4, { fit: [widths[5] - 8, h - 8] });
+    y += h;
+  });
   text(f.footer, MARGIN, 812, { size: 9, width: WIDTH, align: 'center' });
 }
 

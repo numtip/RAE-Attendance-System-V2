@@ -1,11 +1,12 @@
 const { HttpError } = require('../utils/httpError');
-const { resolveScope, canonicalRole, ROLES } = require('./authorizationService');
+const { canonicalRole, ROLES } = require('./authorizationService');
 const { bangkokDate, createLeaveEntitlementService } = require('./leaveEntitlementService');
 const { reevaluateDay } = require('./leaveReviewService');
 const { reportHelpers } = require('./reportService');
 const { parseSignature, parseAttachments } = require('../domain/leaveRequestFiles');
 const { renderLeaveRequestPdf } = require('./export/leaveRequestPdf');
-const { ORGANIZATION_NAME_TH } = require('../config/organization');
+const { ORGANIZATION_NAME_TH, DIVISIONS } = require('../config/organization');
+const { COMMITTEE_ROLES, FINAL_ROLE, FORMAT_LABEL, DECISION_LABEL, APPROVE_ACTION, roleByCode } = require('../domain/leaveCommittee');
 const { TYPE_LABEL, PART_LABEL } = require('./leaveLabels');
 
 const TYPES = ['personal', 'sick', 'vacation'];
@@ -22,13 +23,16 @@ const ELIGIBLE_EMPLOYEE_TYPE = 'contract';
 const PHONE = /^[0-9+\-() ]{6,30}$/;
 const THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
 
+const LEGACY_PENDING = ['pending_checker', 'pending_director']; // written by migration 038 before the committee existed
 const STATUS_LABEL = {
-  pending_checker: 'รอผู้ตรวจสอบ',
-  pending_director: 'รอผู้อำนวยการ',
+  pending: 'รอพิจารณา', // refined to "รอ<บทบาท>" once the stage is known (see statusLabelOf)
+  pending_checker: 'รอผู้ตรวจสอบ (ระบบเดิม)',
+  pending_director: 'รอผู้อำนวยการ (ระบบเดิม)',
   approved: 'อนุมัติแล้ว',
   rejected: 'ไม่อนุมัติ',
   cancelled: 'ยกเลิกแล้ว',
 };
+const EMPTY_SIGN = { name: null, position: null, note: null, decision: null, decisionLabel: null, dateLabel: null, signature: null };
 const bad = (message) => new HttpError(400, 'VALIDATION_ERROR', message);
 const ms = (iso) => { const [y, m, d] = iso.split('-').map(Number); return Date.UTC(y, m - 1, d); };
 const shiftDate = (iso, days) => new Date(ms(iso) + days * DAY_MS).toISOString().slice(0, 10);
@@ -61,24 +65,29 @@ function eachDate(start, end) {
 const partsClash = (a, b) => a === 'FULL' || b === 'FULL' || a === b;
 
 /**
- * Leave requests for พนักงานส่วนงานจ้างเหมา, with a two-stage approval and the organisation's printed forms.
+ * Leave requests for พนักงานส่วนงานจ้างเหมา, approved by the unit's "คณะกรรมการผู้อนุญาต/เห็นชอบ/ตรวจสอบ" and printed on the
+ * organisation's own forms.
  *
  *   submit (an employee of type `contract`, for themself, with contact details and a drawn signature)
- *     -> pending_checker
- *   checker  approve = "verified" -> pending_director   |  reject = "failed" -> rejected
- *   director approve -> approved (day rows materialised, attendance re-read)  |  reject -> rejected
- *   Every decision carries the decider's own drawn signature; their name and position are captured at signing.
+ *     -> the committee of the requester's unit (กอง) is snapshotted into leave_request_stage; status `pending`, current stage = the
+ *        first role that has a person
+ *   stage 1 ผู้ตรวจสอบระดับงาน/สาขา/หลักสูตร -> 2 หัวหน้าผู้ตรวจสอบระดับหน่วยงาน -> 3 ผู้บังคับบัญชาระดับต้น -> 4 ผู้บังคับบัญชาระดับสูง
+ *   approve moves to the next role that has a person; approve at the last role = approved (day rows materialised, attendance
+ *   re-read); reject at any role = rejected. Every decision carries the signer's own drawn signature; name and position are
+ *   captured at signing.
  *
- * Who may decide (owner decisions): an ADMIN may act at both stages; a MANAGER whose org-unit scope covers the
- * requester may act at the checker stage. EXECUTIVE approval is built but OFF (`executiveApproval`) until the owner
- * turns it on: with it on, an executive with an organization grant may act at both stages, and must then be a
- * different person at stage 2 than at stage 1. Nobody ever decides their own request.
+ * Roles 1-3 may be empty for a unit (skipped); role 4 is required, so a unit without one cannot take requests (409
+ * COMMITTEE_NOT_CONFIGURED) and nothing is silently auto-approved. The owner sets the committee per unit (ADMIN only).
  *
- * A decision is always against the status the caller saw: a second click or a second reviewer gets 409 and changes
- * nothing. Day rows are written in the same transaction as the approval, so a request can never be "approved"
- * without the days that make it count — and never counts before it is approved.
+ * Who may decide: the person the snapshot names for the stage the request is waiting at, or an ADMIN (the owner, who can also
+ * cover an absent assignee). Nobody ever decides their own request. Managers and executives have no approval power here unless
+ * they sit on the committee.
+ *
+ * A decision is always against the stage the caller saw: a second click or a second reviewer gets 409 and changes nothing. Day
+ * rows are written in the same transaction as the final approval, so a request can never be "approved" without the days that
+ * make it count — and never counts before it is approved.
  */
-function createLeaveRequestService({ repositories, dayReevaluator, now = () => new Date(), executiveApproval = false }) {
+function createLeaveRequestService({ repositories, dayReevaluator, now = () => new Date() }) {
   const { thaiDate } = reportHelpers;
   const entitlement = createLeaveEntitlementService({ repositories, now });
 
@@ -124,26 +133,47 @@ function createLeaveRequestService({ repositories, dayReevaluator, now = () => n
     };
   }
 
-  /** What the caller may do with requests, resolved once per call on the server (the SPA hiding a button is not a control). */
-  async function scopeOf(auth) {
-    const role = canonicalRole(auth.role);
-    const scope = await resolveScope(auth, repositories, 'data');
-    return { role, admin: role === ROLES.ADMIN, scope };
-  }
-  function powersOf(auth, who, request) {
+  const isAdmin = (auth) => canonicalRole(auth.role) === ROLES.ADMIN;
+
+  /** What the caller may do with one request, given its committee snapshot (resolved on the server, never by the SPA). */
+  function powersOf(auth, request, stages) {
     const own = request.employeeUid === auth.employeeUid;
-    const exec = executiveApproval && who.scope.all;
-    const manager = who.role === ROLES.MANAGER && who.scope.broad && who.scope.uids.has(request.employeeUid);
-    const canCheck = !own && (who.admin || exec || manager);
-    // An admin may sign both stages; for anyone else the second signature must come from a different person.
-    const canDecide = !own && (who.admin || exec) && (who.admin || request.checkerUid !== auth.employeeUid);
-    return { own, canCheck, canDecide, canView: own || canCheck || canDecide };
+    const current = request.status === 'pending' ? stages.find((s) => s.stageNo === request.currentStage) || null : null;
+    const canDecide = !own && Boolean(current) && (isAdmin(auth) || current.assigneeUid === auth.employeeUid);
+    const canView = own || isAdmin(auth) || stages.some((s) => s.assigneeUid === auth.employeeUid);
+    return { own, canDecide, canView, current };
+  }
+
+  const stagesByRequest = async (uids, withSignatures = false) => {
+    const rows = uids.length ? await repositories.leaveRequests.listStages(uids, withSignatures) : [];
+    const map = new Map(uids.map((uid) => [uid, []]));
+    for (const row of rows) map.get(row.requestUid).push(row);
+    return map;
+  };
+
+  function statusLabelOf(request, stages) {
+    if (request.status !== 'pending') return STATUS_LABEL[request.status] || request.status;
+    const role = roleByCode((stages.find((s) => s.stageNo === request.currentStage) || {}).roleCode);
+    return role ? `รอ${role.labelTh}` : STATUS_LABEL.pending;
+  }
+
+  /** One committee row as the screens and the form show it: the person it was assigned to, and what they decided. */
+  function stageView(s) {
+    const role = roleByCode(s.roleCode);
+    return {
+      stage: s.stageNo, roleCode: s.roleCode, roleLabel: role.labelTh, kind: role.kind, format: FORMAT_LABEL,
+      assignee: { name: s.assigneeName || null, position: s.assigneePosition || null },
+      decision: s.decision || null, decisionLabel: s.decision ? DECISION_LABEL[role.kind][s.decision] : null,
+      note: s.note || null, signer: s.decision ? { name: s.signerName || null, position: s.signerPosition || null } : null, at: s.decidedAt || null,
+    };
   }
 
   async function present(requests, employees, auth) {
     const metas = requests.length ? await repositories.leaveRequests.listAttachmentMeta(requests.map((r) => r.requestUid)) : [];
+    const stageMap = await stagesByRequest(requests.map((r) => r.requestUid));
     return requests.map((request) => {
       const employee = employees.get(request.employeeUid);
+      const stages = stageMap.get(request.requestUid);
       return {
         requestUid: request.requestUid,
         employeeUid: request.employeeUid,
@@ -161,14 +191,64 @@ function createLeaveRequestService({ repositories, dayReevaluator, now = () => n
         contactAddress: request.contactAddress,
         contactPhone: request.contactPhone,
         status: request.status,
-        statusLabel: STATUS_LABEL[request.status] || request.status,
+        statusLabel: statusLabelOf(request, stages),
+        currentStage: request.status === 'pending' ? request.currentStage : null,
         createdAt: request.createdAt || null,
         attachments: metas.filter((m) => m.requestUid === request.requestUid).map(({ attachmentUid, fileName, contentType, sizeBytes }) => ({ attachmentUid, fileName, contentType, sizeBytes })),
+        stages: stages.map(stageView),
+        // Requests written before the committee existed (migration 038) keep their two decisions here.
         checker: request.checkerDecision ? { name: request.checkerName, position: request.checkerPosition, decision: request.checkerDecision, note: request.checkerNote || null, at: request.checkerAt || null } : null,
         director: request.directorDecision ? { name: request.directorName, position: request.directorPosition, decision: request.directorDecision, note: request.directorNote || null, at: request.directorAt || null } : null,
         mine: request.employeeUid === auth.employeeUid,
       };
     });
+  }
+
+  // ---- the committee ("ตอนที่ 4 คณะกรรมการผู้อนุญาต/เห็นชอบ/ตรวจสอบ"), set per unit (กอง)
+
+  const divisionOf = (code) => DIVISIONS.find((d) => d.code === code) || null;
+  const activeEmployee = (e) => Boolean(e) && (!e.status || e.status === 'active');
+
+  /** The one กอง an employee belongs to, or null when they belong to none or to several (then there is no committee to use). */
+  async function unitOf(employeeUid) {
+    const memberships = typeof repositories.authorization?.listMemberships === 'function' ? await repositories.authorization.listMemberships() : [];
+    const codes = new Set(memberships.filter((m) => m.employeeUid === employeeUid && divisionOf(m.orgUnitCode)).map((m) => m.orgUnitCode));
+    return codes.size === 1 ? [...codes][0] : null;
+  }
+
+  /**
+   * The stages a request from `requesterUid` would run through today: roles of the unit that have an active person other than
+   * the requester. `problem` is set when the final role has nobody, i.e. the request could never be approved.
+   */
+  async function committeeFor(unitCode, requesterUid) {
+    const assigned = unitCode ? await repositories.leaveCommittee.listForUnit(unitCode) : [];
+    const stages = [];
+    for (const role of COMMITTEE_ROLES) {
+      const row = assigned.find((r) => r.roleCode === role.code);
+      if (!row || row.employeeUid === requesterUid) continue;
+      const person = await repositories.employees.findByUid(row.employeeUid);
+      if (!activeEmployee(person)) continue;
+      stages.push({ stageNo: role.stage, roleCode: role.code, assigneeUid: person.employeeUid, assigneeName: fullName(person), assigneePosition: person.position || null });
+    }
+    const final = roleByCode(FINAL_ROLE);
+    const problem = stages.some((s) => s.roleCode === FINAL_ROLE) ? null
+      : !unitCode ? 'ยังไม่ทราบกองที่สังกัด จึงยังไม่มีคณะกรรมการพิจารณาใบลา'
+        : `กองนี้ยังไม่ได้กำหนด${final.labelTh} จึงยังยื่นใบลาไม่ได้`;
+    return { stages, problem };
+  }
+
+  function unitView(division, assigned, byUid) {
+    const rows = assigned.filter((r) => r.orgUnitCode === division.code);
+    return {
+      code: division.code,
+      nameTh: division.nameTh,
+      ready: rows.some((r) => r.roleCode === FINAL_ROLE && byUid.has(r.employeeUid)),
+      assignments: COMMITTEE_ROLES.map((role) => {
+        const row = rows.find((r) => r.roleCode === role.code);
+        const person = row ? byUid.get(row.employeeUid) : null;
+        return { roleCode: role.code, stage: role.stage, roleLabel: role.labelTh, kind: role.kind, employeeUid: row ? row.employeeUid : null, name: person ? fullName(person) : null, position: person ? person.position || null : null };
+      }),
+    };
   }
 
   const employeeMap = async () => new Map((await repositories.employees.list()).map((e) => [e.employeeUid, e]));
@@ -211,12 +291,15 @@ function createLeaveRequestService({ repositories, dayReevaluator, now = () => n
       const data = parse(input, today);
       const dates = await workingDates(data.startDate, data.endDate);
       if (dates.length === 0) throw bad('the dates contain no working day (weekend or holiday only)');
+      const committee = await committeeFor(await unitOf(auth.employeeUid), auth.employeeUid);
+      if (committee.problem) throw new HttpError(409, 'COMMITTEE_NOT_CONFIGURED', committee.problem);
       await assertNoClash(auth.employeeUid, data, dates);
       const { attachments, ...fields } = data;
       const request = await repositories.leaveRequests.insert(
-        { employeeUid: auth.employeeUid, ...fields, requestDate: today, days: data.dayPart === 'FULL' ? dates.length : 0.5, status: 'pending_checker' },
-        { actorUid: auth.employeeUid, action: 'submit', beforeStatus: null, afterStatus: 'pending_checker', note: null },
+        { employeeUid: auth.employeeUid, ...fields, requestDate: today, days: data.dayPart === 'FULL' ? dates.length : 0.5, status: 'pending', currentStage: committee.stages[0].stageNo },
+        { actorUid: auth.employeeUid, action: 'submit', stageNo: null, beforeStatus: null, afterStatus: 'pending', note: null },
         attachments,
+        committee.stages,
       );
       return (await present([request], await employeeMap(), auth))[0];
     },
@@ -226,24 +309,22 @@ function createLeaveRequestService({ repositories, dayReevaluator, now = () => n
       return { rows: await present(rows, await employeeMap(), auth) };
     },
 
-    /** Requests the caller may decide right now, with the stage each one is at. */
+    /** Requests the caller may decide right now, with the stage (1-4) each one is waiting at. */
     async inbox(auth, query = {}) {
       const stage = query.stage === undefined || query.stage === '' ? null : Number(query.stage);
-      if (stage !== null && stage !== 0 && stage !== 1) throw bad('stage must be 0 or 1');
-      const who = await scopeOf(auth);
-      const pending = await repositories.leaveRequests.listByStatus(['pending_checker', 'pending_director']);
-      const counts = { 0: 0, 1: 0 };
+      if (stage !== null && !COMMITTEE_ROLES.some((r) => r.stage === stage)) throw bad('stage must be 1, 2, 3 or 4');
+      const pending = await repositories.leaveRequests.listByStatus(['pending']);
+      const stageMap = await stagesByRequest(pending.map((r) => r.requestUid));
+      const counts = { 1: 0, 2: 0, 3: 0, 4: 0 };
       const mine = [];
       for (const request of pending) {
-        const p = powersOf(auth, who, request);
-        const at = request.status === 'pending_checker' ? 0 : 1;
-        if (!(at === 0 ? p.canCheck : p.canDecide)) continue;
-        counts[at] += 1;
-        if (stage === null || stage === at) mine.push({ request, at });
+        if (!powersOf(auth, request, stageMap.get(request.requestUid)).canDecide) continue;
+        counts[request.currentStage] += 1;
+        if (stage === null || stage === request.currentStage) mine.push(request);
       }
-      mine.sort((a, b) => a.request.startDate.localeCompare(b.request.startDate) || a.request.requestUid.localeCompare(b.request.requestUid));
-      const presented = await present(mine.map((m) => m.request), await employeeMap(), auth);
-      return { stage, counts, rows: presented.map((row, i) => ({ ...row, stage: mine[i].at })) };
+      mine.sort((a, b) => a.startDate.localeCompare(b.startDate) || a.requestUid.localeCompare(b.requestUid));
+      const presented = await present(mine, await employeeMap(), auth);
+      return { stage, counts, rows: presented.map((row, i) => ({ ...row, stage: mine[i].currentStage })) };
     },
 
     async decide(auth, requestUid, body = {}) {
@@ -254,41 +335,40 @@ function createLeaveRequestService({ repositories, dayReevaluator, now = () => n
       const request = await repositories.leaveRequests.findByUid(requestUid);
       if (!request) throw new HttpError(404, 'NOT_FOUND', 'Leave request was not found');
       if (request.employeeUid === auth.employeeUid) throw new HttpError(403, 'FORBIDDEN', 'You cannot decide your own request');
-      if (request.status !== 'pending_checker' && request.status !== 'pending_director') {
-        throw new HttpError(409, 'REQUEST_NOT_PENDING', 'This request is no longer waiting for a decision');
+      if (LEGACY_PENDING.includes(request.status)) {
+        throw new HttpError(409, 'LEGACY_REQUEST', 'This request was filed before the approval committee existed; cancel it and file again');
       }
-      const p = powersOf(auth, await scopeOf(auth), request);
+      if (request.status !== 'pending') throw new HttpError(409, 'REQUEST_NOT_PENDING', 'This request is no longer waiting for a decision');
+      const stages = (await stagesByRequest([request.requestUid])).get(request.requestUid);
+      const p = powersOf(auth, request, stages);
+      if (!p.canDecide) throw new HttpError(403, 'FORBIDDEN', 'You cannot decide this request at its current stage');
+      const role = roleByCode(p.current.roleCode);
       const approve = body.action === 'approve';
       const who = await signer(auth.employeeUid);
       const date = bangkokDate(now());
-      let patch;
+      const later = stages.filter((st) => st.stageNo > p.current.stageNo);
+      const finalApproval = approve && later.length === 0;
+      const patch = approve
+        ? (finalApproval ? { status: 'approved', currentStage: null } : { status: 'pending', currentStage: later[0].stageNo })
+        : { status: 'rejected', currentStage: null };
+      const stageUpdate = {
+        stageNo: p.current.stageNo, decision: approve ? 'approved' : 'rejected', note, signerUid: auth.employeeUid, signerName: who.name,
+        signerPosition: who.position, decisionDate: date, signature,
+      };
+      const audit = { actorUid: auth.employeeUid, action: approve ? APPROVE_ACTION[role.kind] : 'reject', stageNo: p.current.stageNo, beforeStatus: 'pending', afterStatus: patch.status, note };
       let records = [];
-      let audit;
-      if (request.status === 'pending_checker') {
-        if (!p.canCheck) throw new HttpError(403, 'FORBIDDEN', 'You cannot verify this request');
-        patch = {
-          status: approve ? 'pending_director' : 'rejected', checkerUid: auth.employeeUid, checkerName: who.name, checkerPosition: who.position,
-          checkerDecision: approve ? 'verified' : 'failed', checkerNote: note, checkerDate: date, checkerSignature: signature,
-        };
-        audit = { actorUid: auth.employeeUid, action: approve ? 'verify' : 'fail', beforeStatus: 'pending_checker', afterStatus: patch.status, note };
-      } else {
-        if (!p.canDecide) throw new HttpError(403, 'FORBIDDEN', 'You cannot decide this request');
-        patch = {
-          status: approve ? 'approved' : 'rejected', directorUid: auth.employeeUid, directorName: who.name, directorPosition: who.position,
-          directorDecision: approve ? 'approved' : 'rejected', directorNote: note, directorDate: date, directorSignature: signature,
-        };
-        audit = { actorUid: auth.employeeUid, action: approve ? 'approve' : 'reject', beforeStatus: 'pending_director', afterStatus: patch.status, note };
-        if (approve) {
-          const dates = await workingDates(request.startDate, request.endDate);
-          if (dates.length === 0) throw new HttpError(409, 'NO_WORKING_DAY', 'The dates no longer contain a working day');
-          records = dates.map((leaveDate) => ({
-            employeeUid: request.employeeUid, leaveDate, leaveType: request.leaveType, dayPart: request.dayPart,
-            dayFraction: request.dayPart === 'FULL' ? 1 : 0.5, reviewStatus: 'candidate', reviewReason: null, approvalStatus: 'approved',
-            sourceSystem: SOURCE, sourcePeriod: leaveDate.slice(0, 7), sourceLine: 0, reviewedByUid: auth.employeeUid, reviewNote: note,
-          }));
-        }
+      if (finalApproval) {
+        const dates = await workingDates(request.startDate, request.endDate);
+        if (dates.length === 0) throw new HttpError(409, 'NO_WORKING_DAY', 'The dates no longer contain a working day');
+        records = dates.map((leaveDate) => ({
+          employeeUid: request.employeeUid, leaveDate, leaveType: request.leaveType, dayPart: request.dayPart,
+          dayFraction: request.dayPart === 'FULL' ? 1 : 0.5, reviewStatus: 'candidate', reviewReason: null, approvalStatus: 'approved',
+          sourceSystem: SOURCE, sourcePeriod: leaveDate.slice(0, 7), sourceLine: 0, reviewedByUid: auth.employeeUid, reviewNote: note,
+        }));
       }
-      const outcome = await repositories.leaveRequests.applyTransition(request.requestUid, request.status, patch, audit, records);
+      const outcome = await repositories.leaveRequests.applyTransition(
+        request.requestUid, { status: 'pending', currentStage: p.current.stageNo }, patch, audit, records, stageUpdate,
+      );
       if (outcome.conflict) {
         throw new HttpError(409, outcome.reason === 'duplicate' ? 'LEAVE_OVERLAP' : 'REQUEST_NOT_PENDING',
           outcome.reason === 'duplicate' ? 'A leave record for one of these days already exists' : 'This request was decided by someone else');
@@ -305,22 +385,92 @@ function createLeaveRequestService({ repositories, dayReevaluator, now = () => n
     async cancel(auth, requestUid) {
       const request = await repositories.leaveRequests.findByUid(requestUid);
       if (!request || request.employeeUid !== auth.employeeUid) throw new HttpError(404, 'NOT_FOUND', 'Leave request was not found');
-      if (request.status !== 'pending_checker' && request.status !== 'pending_director') {
+      if (request.status !== 'pending' && !LEGACY_PENDING.includes(request.status)) {
         throw new HttpError(409, 'REQUEST_NOT_PENDING', 'Only a request that is still waiting can be cancelled');
       }
       const outcome = await repositories.leaveRequests.applyTransition(
-        request.requestUid, request.status, { status: 'cancelled' },
-        { actorUid: auth.employeeUid, action: 'cancel', beforeStatus: request.status, afterStatus: 'cancelled', note: null },
+        request.requestUid, { status: request.status, currentStage: request.status === 'pending' ? request.currentStage : undefined }, { status: 'cancelled', currentStage: null },
+        { actorUid: auth.employeeUid, action: 'cancel', stageNo: null, beforeStatus: request.status, afterStatus: 'cancelled', note: null },
       );
       if (outcome.conflict) throw new HttpError(409, 'REQUEST_NOT_PENDING', 'This request was decided before it could be cancelled');
       return (await present([await repositories.leaveRequests.findByUid(request.requestUid)], await employeeMap(), auth))[0];
+    },
+
+    /** The caller's own unit's committee, as the table on the request form shows it. */
+    async myCommittee(auth) {
+      const code = await unitOf(auth.employeeUid);
+      const { stages, problem } = await committeeFor(code, auth.employeeUid);
+      // Which seats the caller holds (anywhere), so the menu offers the inbox only to people who can act in it.
+      const seats = (await repositories.leaveCommittee.list()).filter((r) => r.employeeUid === auth.employeeUid && divisionOf(r.orgUnitCode))
+        .map((r) => ({ unitCode: r.orgUnitCode, unitNameTh: divisionOf(r.orgUnitCode).nameTh, roleCode: r.roleCode, roleLabel: roleByCode(r.roleCode).labelTh }));
+      return {
+        admin: isAdmin(auth),
+        seats,
+        unit: code ? { code, nameTh: divisionOf(code).nameTh } : null,
+        ready: problem === null,
+        problem,
+        rows: stages.map((s) => ({
+          stage: s.stageNo, roleCode: s.roleCode, roleLabel: roleByCode(s.roleCode).labelTh, kind: roleByCode(s.roleCode).kind,
+          name: s.assigneeName, position: s.assigneePosition, format: FORMAT_LABEL,
+        })),
+      };
+    },
+
+    /** Owner screen: every unit with its four roles, and the people who can be picked. ADMIN only. */
+    async committees(auth) {
+      if (!isAdmin(auth)) throw new HttpError(403, 'FORBIDDEN', 'Only an administrator manages the approval committee');
+      const people = (await repositories.employees.list()).filter(activeEmployee);
+      const byUid = new Map(people.map((e) => [e.employeeUid, e]));
+      const assigned = await repositories.leaveCommittee.list();
+      const memberships = typeof repositories.authorization?.listMemberships === 'function' ? await repositories.authorization.listMemberships() : [];
+      const unitOfPerson = new Map(memberships.filter((m) => divisionOf(m.orgUnitCode)).map((m) => [m.employeeUid, m.orgUnitCode]));
+      return {
+        roles: COMMITTEE_ROLES.map((r) => ({ code: r.code, stage: r.stage, kind: r.kind, labelTh: r.labelTh, required: r.code === FINAL_ROLE })),
+        units: DIVISIONS.map((d) => unitView(d, assigned, byUid)),
+        candidates: people
+          .map((e) => ({ employeeUid: e.employeeUid, employeeId: e.employeeId, name: fullName(e), position: e.position || null, unitCode: unitOfPerson.get(e.employeeUid) || null }))
+          .sort((a, b) => String(a.employeeId).localeCompare(String(b.employeeId), 'en', { numeric: true })),
+      };
+    },
+
+    /** Set some roles of one unit's committee (omitted roles stay; null clears a role). ADMIN only, audited. */
+    async saveCommittee(auth, unitCode, body = {}) {
+      if (!isAdmin(auth)) throw new HttpError(403, 'FORBIDDEN', 'Only an administrator manages the approval committee');
+      if (!divisionOf(unitCode)) throw bad('unit is not a known กอง');
+      const input = body && typeof body === 'object' ? body.assignments : null;
+      if (!input || typeof input !== 'object' || Array.isArray(input)) throw bad('assignments must be an object of role -> employeeUid or null');
+      const wanted = {};
+      for (const [roleCode, uid] of Object.entries(input)) {
+        if (!roleByCode(roleCode)) throw bad(`unknown role: ${roleCode}`);
+        if (uid !== null && typeof uid !== 'string') throw bad(`${roleCode} must be an employeeUid or null`);
+        if (uid) {
+          const person = await repositories.employees.findByUid(uid);
+          if (!activeEmployee(person)) throw bad(`${roleCode}: employee was not found or is not active`);
+        }
+        wanted[roleCode] = uid || null;
+      }
+      // The committee as it will be: nobody may hold two roles in one unit (one person would sign the same request twice).
+      const final = new Map((await repositories.leaveCommittee.listForUnit(unitCode)).map((r) => [r.roleCode, r.employeeUid]));
+      for (const [roleCode, uid] of Object.entries(wanted)) { if (uid) final.set(roleCode, uid); else final.delete(roleCode); }
+      const holders = [...final.values()];
+      if (new Set(holders).size !== holders.length) throw bad('a person can hold only one committee role in a unit');
+      try {
+        await repositories.leaveCommittee.replaceUnit(unitCode, wanted, auth.employeeUid);
+      } catch (error) {
+        if (error && error.code === 'COMMITTEE_DUPLICATE') throw bad(error.message);
+        throw error;
+      }
+      const people = (await repositories.employees.list()).filter(activeEmployee);
+      return unitView(divisionOf(unitCode), await repositories.leaveCommittee.list(), new Map(people.map((e) => [e.employeeUid, e])));
     },
 
     /** One attachment's bytes — for the requester and for anyone who can act on the request. */
     async attachment(auth, requestUid, attachmentUid) {
       const request = await repositories.leaveRequests.findByUid(requestUid);
       if (!request) throw new HttpError(404, 'NOT_FOUND', 'Leave request was not found');
-      if (!powersOf(auth, await scopeOf(auth), request).canView) throw new HttpError(403, 'FORBIDDEN', 'This request is outside your scope');
+      if (!powersOf(auth, request, (await stagesByRequest([request.requestUid])).get(request.requestUid)).canView) {
+        throw new HttpError(403, 'FORBIDDEN', 'This request is outside your scope');
+      }
       const file = await repositories.leaveRequests.getAttachment(requestUid, attachmentUid);
       if (!file) throw new HttpError(404, 'NOT_FOUND', 'Attachment was not found');
       return { fileName: file.fileName, contentType: file.contentType, content: Buffer.from(file.content) };
@@ -330,7 +480,8 @@ function createLeaveRequestService({ repositories, dayReevaluator, now = () => n
     async form(auth, requestUid) {
       const full = await repositories.leaveRequests.findForm(requestUid);
       if (!full) throw new HttpError(404, 'NOT_FOUND', 'Leave request was not found');
-      if (!powersOf(auth, await scopeOf(auth), full).canView) throw new HttpError(403, 'FORBIDDEN', 'This request is outside your scope');
+      const stages = (await stagesByRequest([full.requestUid], true)).get(full.requestUid);
+      if (!powersOf(auth, full, stages).canView) throw new HttpError(403, 'FORBIDDEN', 'This request is outside your scope');
       const employee = await repositories.employees.findByUid(full.employeeUid);
       const fy = fiscalYearOf(full.startDate);
       const png = (url) => (url ? Buffer.from(url.slice('data:image/png;base64,'.length), 'base64') : null);
@@ -358,10 +509,34 @@ function createLeaveRequestService({ repositories, dayReevaluator, now = () => n
         } catch { entitlementDays = null; } // no verified entitlement: the line stays blank rather than guessing
       }
       const [y, m, d] = full.requestDate.split('-').map(Number);
-      const stageView = (prefix) => ({
+      // The printed form has three signing places. Committee requests fill them from the roles (ผู้ตรวจสอบ = the last checking role that
+      // signed, ความเห็นของผู้บังคับบัญชา = ผู้บังคับบัญชาระดับต้น, คำสั่ง = ผู้บังคับบัญชาระดับสูง); the full committee prints on page 2.
+      const signed = (s) => {
+        if (!s || !s.decision) return EMPTY_SIGN;
+        const kind = roleByCode(s.roleCode).kind;
+        return {
+          name: s.signerName || null, position: s.signerPosition || null, note: s.note || null, decision: s.decision,
+          decisionLabel: DECISION_LABEL[kind][s.decision], dateLabel: s.decisionDate ? thaiLong(s.decisionDate) : null, signature: png(s.signature),
+        };
+      };
+      const legacy = (prefix) => ({
         name: full[`${prefix}Name`] || null, position: full[`${prefix}Position`] || null, note: full[`${prefix}Note`] || null,
-        decision: full[`${prefix}Decision`] || null, dateLabel: full[`${prefix}Date`] ? thaiLong(full[`${prefix}Date`]) : null, signature: png(full[`${prefix}Signature`]),
+        decision: full[`${prefix}Decision`] || null, decisionLabel: null, dateLabel: full[`${prefix}Date`] ? thaiLong(full[`${prefix}Date`]) : null,
+        signature: png(full[`${prefix}Signature`]),
       });
+      const byRole = (code) => stages.find((st) => st.roleCode === code);
+      const checkers = stages.filter((st) => roleByCode(st.roleCode).kind === 'check' && st.decision);
+      let signing;
+      if (stages.length) {
+        signing = { checker: signed(checkers[checkers.length - 1]), opinion: signed(byRole('first_supervisor')), director: signed(byRole(FINAL_ROLE)) };
+      } else {
+        signing = { checker: legacy('checker'), opinion: legacy('checker'), director: legacy('director') };
+      }
+      const committee = stages.map((st) => ({
+        roleLabel: roleByCode(st.roleCode).labelTh, name: st.assigneeName || '', position: st.assigneePosition || '', format: FORMAT_LABEL,
+        result: signed(st).decisionLabel || (full.status === 'pending' && full.currentStage === st.stageNo ? 'รอพิจารณา' : ''),
+        signedBy: st.decision ? st.signerName || '' : '', dateLabel: signed(st).dateLabel || '', signature: signed(st).signature,
+      }));
       const vacation = full.leaveType === 'vacation';
       const typeText = { sick: 'ขอลาป่วย', personal: 'ขอลากิจส่วนตัว', vacation: 'ขอลาพักผ่อน' }[full.leaveType];
       const buffer = await renderLeaveRequestPdf({
@@ -382,8 +557,9 @@ function createLeaveRequestService({ repositories, dayReevaluator, now = () => n
         statsRows: vacation
           ? [[fmt(vacationUsed), fmt(Number(full.days)), fmt(vacationUsed + Number(full.days))]]
           : [row('ป่วย', 'sick'), row('กิจส่วนตัว', 'personal'), ['คลอดบุตร', '', '', '']],
-        checker: stageView('checker'), director: stageView('director'),
-        footer: `${STATUS_LABEL[full.status]} · เอกสารจากระบบลงเวลาปฏิบัติงาน`,
+        ...signing,
+        committee: committee.length ? committee : null,
+        footer: `${statusLabelOf(full, stages)} · เอกสารจากระบบลงเวลาปฏิบัติงาน`,
       });
       return { filename: `leave-request-${full.startDate}.pdf`, contentType: 'application/pdf', buffer };
     },

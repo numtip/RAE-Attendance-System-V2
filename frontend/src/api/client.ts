@@ -206,8 +206,12 @@ export const api = {
   leaveRequestSubmit: (input: import('./types').LeaveRequestInput) =>
     apiRequest<import('./types').LeaveRequestRow>('/leave-requests', { method: 'POST', body: input }),
   leaveRequestsMine: () => apiRequest<{ rows: import('./types').LeaveRequestRow[] }>('/leave-requests/mine'),
-  leaveRequestInbox: (stage?: 0 | 1) =>
+  leaveRequestInbox: (stage?: import('./types').LeaveStageNo) =>
     apiRequest<import('./types').LeaveRequestInbox>(`/leave-requests/inbox${stage === undefined ? '' : `?stage=${stage}`}`),
+  leaveRequestCommittee: () => apiRequest<import('./types').LeaveMyCommittee>('/leave-requests/committee'),
+  leaveCommittees: () => apiRequest<import('./types').LeaveCommittees>('/leave-requests/committees'),
+  leaveCommitteeSave: (unitCode: string, assignments: Partial<Record<import('./types').LeaveCommitteeRoleCode, string | null>>) =>
+    apiRequest<import('./types').LeaveCommitteeUnit>(`/leave-requests/committees/${encodeURIComponent(unitCode)}`, { method: 'PUT', body: { assignments } }),
   leaveRequestDecide: (requestUid: string, action: 'approve' | 'reject', signature: string, note?: string) =>
     apiRequest<import('./types').LeaveRequestDecisionResult>(`/leave-requests/${encodeURIComponent(requestUid)}/decision`, { method: 'POST', body: { action, signature, ...(note ? { note } : {}) } }),
   leaveRequestCancel: (requestUid: string) =>

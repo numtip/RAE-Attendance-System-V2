@@ -78,6 +78,11 @@ const router = createRouter({
           component: () => import('../views/LeaveInboxView.vue'),
         },
         {
+          path: 'leave/committee',
+          name: 'leave-committee',
+          component: () => import('../views/LeaveCommitteeView.vue'),
+        },
+        {
           path: 'leave/review',
           name: 'leave-review',
           component: () => import('../views/LeaveReviewView.vue'),

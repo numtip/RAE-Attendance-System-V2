@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
 
-const ACTIVE = ['pending_checker', 'pending_director', 'approved'];
+const ACTIVE = ['pending', 'pending_checker', 'pending_director', 'approved'];
 const SIGNATURES = ['requesterSignature', 'checkerSignature', 'directorSignature'];
 const light = (row) => { const copy = { ...row }; for (const k of SIGNATURES) delete copy[k]; return copy; };
 
@@ -10,18 +10,25 @@ class LeaveRequestRepository {
     this.rows = [];
     this.files = [];
     this.auditRows = [];
+    this.stageRows = [];
     this.leaveRecords = leaveRecords; // the fixture leave-record repository, so an approval materialises day rows
   }
 
-  async insert(request, audit, attachments = []) {
+  async insert(request, audit, attachments = [], stages = []) {
     const now = new Date().toISOString();
     const row = {
-      requestUid: randomUUID(), checkerUid: null, checkerName: null, checkerPosition: null, checkerDecision: null, checkerNote: null,
+      requestUid: randomUUID(), currentStage: null, checkerUid: null, checkerName: null, checkerPosition: null, checkerDecision: null, checkerNote: null,
       checkerDate: null, checkerAt: null, checkerSignature: null, directorUid: null, directorName: null, directorPosition: null,
       directorDecision: null, directorNote: null, directorDate: null, directorAt: null, directorSignature: null, createdAt: now, updatedAt: now, ...request,
     };
     this.rows.push(row);
-    this.auditRows.push({ requestUid: row.requestUid, ...audit });
+    this.auditRows.push({ requestUid: row.requestUid, stageNo: null, ...audit });
+    for (const stage of stages) {
+      this.stageRows.push({
+        requestUid: row.requestUid, assigneeName: null, assigneePosition: null, decision: null, note: null, signerUid: null,
+        signerName: null, signerPosition: null, decisionDate: null, decidedAt: null, signature: null, ...stage,
+      });
+    }
     for (const file of attachments) {
       this.files.push({ attachmentUid: randomUUID(), requestUid: row.requestUid, createdAt: now, ...file });
     }
@@ -38,6 +45,14 @@ class LeaveRequestRepository {
   async findForm(requestUid) {
     const row = this.rows.find((r) => r.requestUid === requestUid);
     return row ? { ...row } : null;
+  }
+
+  /** The committee snapshot and decisions of each request, ordered by stage. Signatures only when `withSignatures`. */
+  async listStages(requestUids, withSignatures = false) {
+    return this.stageRows
+      .filter((s) => requestUids.includes(s.requestUid))
+      .sort((a, b) => a.requestUid.localeCompare(b.requestUid) || a.stageNo - b.stageNo)
+      .map((s) => { const copy = { ...s }; if (!withSignatures) delete copy.signature; return copy; });
   }
 
   async listForEmployee(employeeUid) {
@@ -71,17 +86,23 @@ class LeaveRequestRepository {
   }
 
   /**
-   * Apply one transition atomically: only if the request is still in `expectedStatus`, set the patch, append the
-   * audit row and (for a final approval) the approved day rows. { conflict: true } changes nothing.
+   * Apply one transition atomically: only if the request is still in the expected status (and, for a committee request,
+   * still waiting at the expected stage), set the patch, record the stage decision, append the audit row and (for a final
+   * approval) the approved day rows. `expected` is a status string or { status, currentStage }. { conflict: true } changes nothing.
    */
-  async applyTransition(requestUid, expectedStatus, patch, audit, records = []) {
+  async applyTransition(requestUid, expected, patch, audit, records = [], stageUpdate = null) {
     const row = this.rows.find((r) => r.requestUid === requestUid);
-    if (!row || row.status !== expectedStatus) return { conflict: true, reason: 'status' };
+    const want = typeof expected === 'string' ? { status: expected } : expected;
+    if (!row || row.status !== want.status || (want.currentStage !== undefined && row.currentStage !== want.currentStage)) return { conflict: true, reason: 'status' };
     const clash = records.some((rec) => this.leaveRecords.records.some((e) => e.employeeUid === rec.employeeUid
       && e.leaveDate === rec.leaveDate && e.dayPart === rec.dayPart && e.sourceSystem === rec.sourceSystem));
     if (clash) return { conflict: true, reason: 'duplicate' };
     Object.assign(row, patch, { updatedAt: new Date().toISOString() });
-    this.auditRows.push({ requestUid, ...audit });
+    if (stageUpdate) {
+      const { stageNo, ...decision } = stageUpdate;
+      Object.assign(this.stageRows.find((s) => s.requestUid === requestUid && s.stageNo === stageNo), decision, { decidedAt: new Date().toISOString() });
+    }
+    this.auditRows.push({ requestUid, stageNo: null, ...audit });
     for (const rec of records) {
       this.leaveRecords.records.push({ recordUid: randomUUID(), ...rec });
     }
