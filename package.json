@@ -13,6 +13,7 @@
     "facescan:import": "node backend/src/imports/facescanImportCli.js",
     "leave:import-hip": "node backend/src/imports/hipLeaveImportCli.js",
     "employees:import-profile": "node backend/src/imports/employeeProfileCli.js",
+    "sso:link": "node backend/src/imports/ssoLinkCli.js",
     "org:import-divisions": "node backend/src/imports/divisionMembershipCli.js",
     "leave:import-hr-data": "node backend/src/imports/leaveHrImportCli.js",
     "facescan:derive": "node backend/src/imports/facescanDeriveCli.js",
