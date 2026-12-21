@@ -118,3 +118,14 @@ test('ADMIN has directory access and does not inherit executive data scope', asy
     (err) => err.status === 403,
   );
 });
+
+test('an ADMIN reaches the organization only with an organization grant of their own', async () => {
+  const { resolveScope } = require('../src/services/authorizationService');
+  const auth = { role: 'admin', employeeUid: 'owner' };
+  const scope = (grants) => resolveScope(auth, { authorization: { async grantsFor() { return grants; }, async uidsInOrgUnits() { return ['x']; } } }, 'data');
+  assert.equal((await scope([])).all, false);
+  assert.equal((await scope([{ role: 'MANAGER', scopeType: 'org_unit', orgUnitCode: 'U1' }])).all, false);
+  const granted = await scope([{ role: 'EXECUTIVE', scopeType: 'organization' }]);
+  assert.equal(granted.all, true);
+  assert.equal(granted.broad, true);
+});

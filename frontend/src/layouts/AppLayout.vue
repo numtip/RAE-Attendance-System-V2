@@ -46,15 +46,15 @@ const leaveNav = computed(() => [
 ]);
 // The server decides access (executive organization grant / manager org-unit grant); the link is only
 // offered to the roles that can hold such a grant, so an employee never sees a page that always refuses.
-const managementNav = computed(() => (['executive', 'manager'].includes(employee.value?.role ?? '')
+const managementNav = computed(() => (['executive', 'manager', 'admin'].includes(employee.value?.role ?? '')
   ? [
     { name: 'dashboard', label: 'แดชบอร์ดผู้บริหาร' },
     { name: 'reports-organization', label: 'รายงานองค์กร / ทีม' },
     { name: 'leave-entitlements', label: 'สิทธิ์วันลาตามปีงบประมาณ' },
   ]
   : []));
-// Leave review is limited to executives (the server also requires the organization grant).
-const reviewNav = computed(() => (employee.value?.role === 'executive' ? [{ name: 'leave-review', label: 'ตรวจสอบ/อนุมัติการลา' }] : []));
+// Leave review is for executives and the owner (admin); the server also requires the organization grant.
+const reviewNav = computed(() => (['executive', 'admin'].includes(employee.value?.role ?? '') ? [{ name: 'leave-review', label: 'ตรวจสอบ/อนุมัติการลา' }] : []));
 // Request inbox: whoever holds a seat on a unit's committee decides at that seat; the admin may cover any seat. The server enforces it.
 const inboxNav = computed(() => [
   ...(approver.value.admin || approver.value.seats > 0 ? [{ name: 'leave-inbox', label: 'ใบลารอพิจารณา' }] : []),

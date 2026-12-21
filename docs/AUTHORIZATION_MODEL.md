@@ -23,7 +23,7 @@ After SSO is connected, the chain is: MJU subject → approved identity link →
 | `EMPLOYEE` | Self only | Self only |
 | `MANAGER` | Self, plus employees in org-unit codes granted to that manager | Same |
 | `EXECUTIVE` | Organization-wide only when an `organization` grant exists for that person | Same |
-| `ADMIN` | All employee rows | Self only, unless a separate data grant exists. Admin is not an executive. |
+| `ADMIN` | All employee rows | Self only, unless the person also holds an `organization` grant; then organization-wide, the same as `EXECUTIVE` (reports, HIP upload, holidays, leave review). The role alone gives nothing. |
 
 Stored legacy values still map: `admin` → `ADMIN`, `manager` → `MANAGER`, `user` → `EMPLOYEE`. Unknown values are treated as `EMPLOYEE`.
 
