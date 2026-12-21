@@ -1,3 +1,21 @@
+# Next actions — as of 2026-12-21 (supersedes the 2026-12-17 table below where they differ)
+
+**Gate:** `DAY_20261221_CLOSED`. Production `dark-75f8e86` = `main` `75f8e86`. See `docs/memory/STATUS.md`.
+
+| # | Action | Who | Notes |
+|---|---|---|---|
+| 1 | Record the last day of the employee who left | owner | People form → "พ้นสภาพแล้ว". Then recheck read-only: November stays at 52 people, December becomes 51 |
+| 2 | Each of the four executives signs in once through SSO | owner | Each checks that the name shown is their own |
+| 3 | Import the HIP export from 9 December on | owner | Upload in the UI; engineering then checks the totals read-only |
+| 4 | Click through request → 4 seats → approval with real accounts | owner | Use a test request and cancel it. Look at page 2 of the PDF |
+| 5 | Confirm the R1 window boundaries in HIP | owner | 12:00, 14:00, 05:00, 23:30 assumed inclusive |
+| 6 | Decide whether to backfill 2569 under R1 | owner | Dry run done 2026-12-21: 218 of 10,901 rows change, late days 1,694 → 1,479. The apply step is not written |
+| 7 | Remaining items from the 2026-12-08 table (October reconciliation, day-close job, admin time-correction screen, monthly report form, device pull, notifications, 13-digit history check) | as listed | Unchanged |
+
+Done from the 2026-12-17 table: 1 (committees), 3 (dry run), 6 (PR #150, merged 2026-12-17).
+
+---
+
 # Next actions — as of 2026-12-17 (supersedes the 2026-12-08 table below where they differ)
 
 **Gate:** `DAY_20261217_CLOSED`. Production `dark-0daa418` = `main` `0daa418` (PRs #148, #151–#153 are live). See `docs/memory/STATUS.md`.

@@ -447,3 +447,18 @@ approved it in the production calendar on 2026-12-21; December then has 19 workd
 **Decision (owner):** an employee who leaves gets an end date. Sign-in closes at once; reports keep them up to the period
 that contains their last day and drop them afterwards. The row and its history are never deleted.
 **Grade:** `OWNER_DECISION`. Migration 042.
+
+### D-2026-12-21-03 — The owner uses one account, `admin`, with full organization access
+**Decision (owner):** the owner manages everything from one admin account. An ADMIN who also holds the organization grant gets
+organization scope (holidays, HIP upload, reports, leave review); an ADMIN without the grant does not.
+**Grade:** `OWNER_DECISION`. Implemented in PR #161.
+
+### D-2026-12-21-04 — Executives see the whole organization and are not counted in attendance reports
+**Decision (owner):** the people given the executive role hold organization scope on purpose. The four office executives do not
+record attendance, so the attendance reports leave them out; this is set per person, not by role.
+**Grade:** `OWNER_DECISION`. PRs #156 and #160, migration 041.
+
+### D-2026-12-21-05 — Only the owner enters national IDs for SSO links
+**Decision (owner):** links are created with `sso:link` on the server, and the owner types each national ID there. It is never sent
+in chat, stored in clear or logged. The digits are visible while typing so they can be checked against the card.
+**Grade:** `OWNER_DECISION`. PRs #157–#159.
