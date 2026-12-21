@@ -30,6 +30,7 @@ function createOrganizationReportService({ repositories }) {
     }
     const employees = (await repositories.employees.list())
       .filter((employee) => employee.status === undefined || employee.status === 'active')
+      .filter((employee) => !employee.attendanceExempt) // people who do not record attendance (migration 041)
       .filter((employee) => scope.all || scope.uids.has(employee.employeeUid))
       .sort((a, b) => String(a.employeeId).localeCompare(String(b.employeeId), 'en', { numeric: true }));
 

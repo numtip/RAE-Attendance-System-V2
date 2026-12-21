@@ -5,6 +5,7 @@ const isDuplicate = (error) => error && (error.code === 'ER_DUP_ENTRY' || error.
 const COLUMN = {
   employeeId: 'employee_id', titleTh: 'title_th', firstNameTh: 'first_name_th', lastNameTh: 'last_name_th',
   email: 'email', department: 'department', position: 'position', role: 'role',
+  attendanceExempt: 'attendance_exempt',
 };
 const coded = (code, message) => Object.assign(new Error(message), { code });
 
@@ -54,7 +55,7 @@ function createEmployeeMariaDbRepository(pool) {
       try {
         await connection.beginTransaction();
         const [rows] = await connection.query(
-          `SELECT employee_id, title_th, first_name_th, last_name_th, email, department, position, role
+          `SELECT employee_id, title_th, first_name_th, last_name_th, email, department, position, role, attendance_exempt
              FROM employees WHERE employee_uid = ? FOR UPDATE`, [employeeUid],
         );
         if (!rows[0]) { await connection.rollback(); return null; }
@@ -132,7 +133,7 @@ function createEmployeeMariaDbRepository(pool) {
     async findByUid(employeeUid) {
       const [rows] = await pool.query(
         `SELECT employee_uid, employee_id, title_th, first_name_th, last_name_th, email, department,
-                position, employee_type, status, role
+                position, employee_type, status, role, attendance_exempt
          FROM employees WHERE employee_uid = ? LIMIT 1`,
         [employeeUid],
       );
@@ -201,7 +202,7 @@ function createEmployeeMariaDbRepository(pool) {
     async list() {
       const [rows] = await pool.query(
         `SELECT employee_uid, employee_id, title_th, first_name_th, last_name_th, email, department,
-                position, employee_type, status, role
+                position, employee_type, status, role, attendance_exempt
          FROM employees ORDER BY employee_id`,
       );
       return mapRows(rows).map(publicFields);

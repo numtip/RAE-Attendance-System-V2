@@ -68,7 +68,7 @@ function createEmployeeAdminService({ repositories, uuidFactory } = {}) {
       return { employeeUid, ...person, status: 'active', role: 'user' };
     },
 
-    /** Edit code, title, names, email, department, position or role (user/executive) of one person. Status and type are not editable here. */
+    /** Edit code, title, names, email, department, position, role (user/executive) or attendanceExempt of one person. Status and type are not editable here. */
     async update(auth, employeeUid, body) {
       guard(auth);
       const fields = clean(body, { create: false });
@@ -76,6 +76,10 @@ function createEmployeeAdminService({ repositories, uuidFactory } = {}) {
         if (!ROLES_SETTABLE.includes(body.role)) throw bad(`role must be one of ${ROLES_SETTABLE.join(', ')}`);
         if (employeeUid === auth.employeeUid) throw bad('You cannot change your own role');
         fields.role = body.role;
+      }
+      if ('attendanceExempt' in body) {
+        if (typeof body.attendanceExempt !== 'boolean') throw bad('attendanceExempt must be true or false');
+        fields.attendanceExempt = Number(body.attendanceExempt); // the column is TINYINT; the repository compares with ===
       }
       if (!Object.keys(fields).length) throw bad('Nothing to change');
       let changed;

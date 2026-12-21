@@ -217,7 +217,9 @@ function createAttendanceAnalyticsService({ repositories, clock = () => new Date
       || (code === 'ambiguous' ? 'สังกัดมากกว่าหนึ่งกอง' : 'ไม่ระบุสังกัดกอง');
 
     const everyone = (await repositories.employees.list())
-      .filter((employee) => employee.status === undefined || employee.status === 'active');
+      .filter((employee) => employee.status === undefined || employee.status === 'active')
+      // People who do not record attendance (migration 041) are not counted; anyone may still open one person or themselves.
+      .filter((employee) => !employee.attendanceExempt || !wide || employee.employeeUid === filters.employeeUid);
     let employees = everyone
       .filter((employee) => (wide ? (scope.all || scope.uids.has(employee.employeeUid)) : employee.employeeUid === auth.employeeUid))
       .sort((a, b) => String(a.employeeId).localeCompare(String(b.employeeId), 'en', { numeric: true }));

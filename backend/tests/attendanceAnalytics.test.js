@@ -295,3 +295,15 @@ test('division buckets aggregate their members and never widen them', async () =
   assert.deepEqual(filtered.rows.map((row) => row.employeeId), ['1001']);
   assert.ok(filtered.filters.active);
 });
+
+test('people who do not record attendance are left out of the totals, but can still be opened one by one or see themselves', async () => {
+  const repos = makeRepos({ dayRows: [day()] });
+  repos.employees = { async list() { return employees.map((e) => (e.employeeUid === B ? { ...e, attendanceExempt: true } : e)); } };
+  const all = await service(repos).analytics(exec, { year: '2026', month: '3' });
+  assert.equal(all.totals.employeesInScope, 1);
+  assert.equal(rowOf(all, '1002'), undefined);
+  const one = await service(repos).analytics(exec, { year: '2026', month: '3', employeeUid: B });
+  assert.equal(one.totals.employeesInScope, 1);
+  const own = await service(repos).analytics({ role: 'user', employeeUid: B }, { year: '2026', month: '3' });
+  assert.equal(own.totals.employeesInScope, 1);
+});
