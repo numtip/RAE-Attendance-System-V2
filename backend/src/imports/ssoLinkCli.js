@@ -1,4 +1,3 @@
-const readline = require('node:readline');
 const { EXIT } = require('./facescanImportCli');
 const { createIdentityResolutionService } = require('../services/identityResolutionService');
 
@@ -54,17 +53,36 @@ function isValidThaiNationalId(value) {
   return (11 - (sum % 11)) % 10 === Number(value[12]);
 }
 
-/** Reads one line from the terminal without echoing it. */
+/**
+ * Reads one line from the terminal in raw mode. The question stays on screen (the operator must see WHICH employee the
+ * card is for) and each typed character shows as `*`, so the digits themselves are never echoed. readline is not used:
+ * with its output muted it also erases the prompt line.
+ */
 function readHidden(prompt) {
   return new Promise((resolve) => {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-    rl._writeToOutput = () => {}; // never echo the input
-    process.stdout.write(prompt);
-    rl.question('', (answer) => {
-      process.stdout.write('\n');
-      rl.close();
-      resolve(String(answer).replace(/[^0-9]/g, ''));
-    });
+    const { stdin, stdout } = process;
+    let typed = '';
+    const finish = (value) => {
+      stdin.removeListener('data', onData);
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdout.write('\n');
+      resolve(value);
+    };
+    function onData(chunk) {
+      for (const ch of String(chunk)) {
+        if (ch === '\r' || ch === '\n') return finish(typed.replace(/[^0-9]/g, ''));
+        if (ch === '\u0003') { stdin.setRawMode(false); stdout.write('\n'); process.exit(130); }
+        if (ch === '\u007f' || ch === '\b') {
+          if (typed.length > 0) { typed = typed.slice(0, -1); stdout.write('\b \b'); }
+        } else { typed += ch; stdout.write('*'); }
+      }
+    }
+    stdout.write(prompt);
+    stdin.setEncoding('utf8');
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.on('data', onData);
   });
 }
 
@@ -116,7 +134,7 @@ async function runSsoLink(argv, { container, readSecret = readHidden, isTty = Bo
   const approvedBy = `operator ${operator.employeeId} via sso:link`;
 
   for (const item of ready) {
-    const citizenId = await readSecret(`national ID for employee ${item.employeeId} (hidden): `);
+    const citizenId = await readSecret(`national ID for employee ${item.employeeId} (typed digits show as *): `);
     if (!isValidThaiNationalId(citizenId)) {
       item.status = 'refused'; item.reason = 'national-id-invalid';
       continue;
@@ -148,7 +166,7 @@ async function runSsoLink(argv, { container, readSecret = readHidden, isTty = Bo
   return { exitCode: failed ? EXIT.FILE_REFUSED : EXIT.OK, report: { mode: 'apply', written: results.some((r) => r.status === 'linked'), results: publicResults() } };
 }
 
-module.exports = { runSsoLink, parseArgs, isValidThaiNationalId };
+module.exports = { runSsoLink, parseArgs, isValidThaiNationalId, readHidden };
 
 if (require.main === module) {
   const { createContainer } = require('../container');
