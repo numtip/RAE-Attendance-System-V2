@@ -18,6 +18,7 @@ export const GENERIC_ERROR_TH = 'เกิดข้อผิดพลาด ก�
 /** API error codes → Thai. Checked first. */
 const ERROR_CODE_TH: Record<string, string> = {
   EMPLOYEE_NOT_FOUND: 'ไม่พบข้อมูลพนักงาน',
+  EMPLOYEE_HOLDS_SEAT: 'บุคคลนี้ยังเป็นผู้พิจารณาใบลาอยู่ กรุณาเปลี่ยนผู้พิจารณาในช่องด้านล่างก่อน',
   INVALID_CREDENTIALS: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง',
   ACCOUNT_LOCKED: 'บัญชีนี้ถูกล็อก กรุณาติดต่อผู้ดูแลระบบ',
   UNAUTHORIZED: 'กรุณาเข้าสู่ระบบใหม่',

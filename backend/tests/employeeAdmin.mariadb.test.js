@@ -1,5 +1,5 @@
 /**
- * Owner adds/edits people on the REAL MariaDB schema (migrations 002 + 033 + 040 + 041): the row, its audit row and the
+ * Owner adds/edits people on the REAL MariaDB schema (migrations 002 + 033 + 040 + 041 + 042): the row, its audit row and the
  * unique keys. Skipped where no database exists.
  */
 const assert = require('node:assert/strict');
@@ -124,6 +124,33 @@ test('employee admin on MariaDB', { skip: !shouldRunMariaDb() }, async (t) => {
     assert.equal(await flag(), false);
     const [audit] = await pool.query("SELECT id FROM employee_admin_audit WHERE employee_uid = ? AND action = 'update'", [person.employeeUid]);
     assert.equal(audit.length, 2);
+  });
+
+  await t.test('endDate closes the account, ends open sessions, and can be cleared again', async () => {
+    const person = await service.create(admin, body(8));
+    created.push(person.employeeUid);
+    t.after(() => pool.query('DELETE FROM refresh_tokens WHERE employee_uid = ?', [person.employeeUid]).catch(() => {}));
+    await repositories.refreshTokens.save({ token: randomUUID(), employeeUid: person.employeeUid, expiresAt: new Date(Date.now() + 86400000).toISOString() });
+    const open = async () => (await pool.query('SELECT COUNT(*) AS n FROM refresh_tokens WHERE employee_uid = ? AND revoked_at IS NULL', [person.employeeUid]))[0][0].n;
+    assert.equal(await open(), 1);
+
+    await pool.query("INSERT INTO leave_approval_committee (org_unit_code, role_code, employee_uid, updated_by_uid, created_at, updated_at) VALUES (?, 'section_checker', ?, ?, NOW(), NOW())", [`T${tag}`, person.employeeUid, admin.employeeUid]);
+    t.after(() => pool.query('DELETE FROM leave_approval_committee WHERE org_unit_code = ?', [`T${tag}`]).catch(() => {}));
+    await assert.rejects(service.update(admin, person.employeeUid, { endDate: '2026-11-30' }), (e) => e.status === 409 && e.code === 'EMPLOYEE_HOLDS_SEAT');
+    assert.equal(await open(), 1, 'a refused close changes nothing');
+    await pool.query('DELETE FROM leave_approval_committee WHERE org_unit_code = ?', [`T${tag}`]);
+
+    await service.update(admin, person.employeeUid, { endDate: '2026-11-30' });
+    const closed = await repositories.employees.findByUid(person.employeeUid);
+    assert.deepEqual([closed.status, closed.endDate], ['resigned', '2026-11-30']);
+    assert.equal((await repositories.employees.findByEmployeeId(person.employeeId)).endDate, '2026-11-30');
+    assert.equal(await open(), 0);
+    assert.deepEqual((await service.update(admin, person.employeeUid, { endDate: '2026-11-30' })).changed, []);
+    await service.update(admin, person.employeeUid, { endDate: null });
+    const reopened = await repositories.employees.findByUid(person.employeeUid);
+    assert.deepEqual([reopened.status, reopened.endDate], ['active', null]);
+    const [audit] = await pool.query("SELECT before_json, after_json FROM employee_admin_audit WHERE employee_uid = ? AND action = 'update' ORDER BY id", [person.employeeUid]);
+    assert.deepEqual(audit.map((a) => JSON.parse(a.after_json)), [{ endDate: '2026-11-30', status: 'resigned' }, { endDate: null, status: 'active' }]);
   });
 
   await t.test('the personnel import records a role change with its operator', async () => {

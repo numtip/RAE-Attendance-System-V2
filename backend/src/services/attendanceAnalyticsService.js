@@ -1,3 +1,4 @@
+const { employedSince } = require('../domain/employment');
 const { HttpError } = require('../utils/httpError');
 const { resolveScope } = require('./authorizationService');
 const { reportHelpers } = require('./reportService');
@@ -217,7 +218,7 @@ function createAttendanceAnalyticsService({ repositories, clock = () => new Date
       || (code === 'ambiguous' ? 'สังกัดมากกว่าหนึ่งกอง' : 'ไม่ระบุสังกัดกอง');
 
     const everyone = (await repositories.employees.list())
-      .filter((employee) => employee.status === undefined || employee.status === 'active')
+      .filter((employee) => employedSince(employee, start))
       // People who do not record attendance (migration 041) are not counted; anyone may still open one person or themselves.
       .filter((employee) => !employee.attendanceExempt || !wide || employee.employeeUid === filters.employeeUid);
     let employees = everyone
@@ -291,7 +292,10 @@ function createAttendanceAnalyticsService({ repositories, clock = () => new Date
       const perUid = new Map();
       const monthTotals = emptyAgg();
       for (const employee of employees) {
-        const agg = aggregate(byUid.get(employee.employeeUid) || [], clipStart, clipEnd, holidayDates, leaveParts);
+        // Someone who left owes no days after their last one (an end before clipStart leaves zero expected days).
+        const lastDay = employee.endDate && employee.endDate < clipEnd ? employee.endDate : clipEnd;
+        const own = (byUid.get(employee.employeeUid) || []).filter((row) => isoDay(row.date) <= lastDay);
+        const agg = aggregate(own, clipStart, lastDay, holidayDates, leaveParts);
         perUid.set(employee.employeeUid, agg);
         mergeAgg(monthTotals, agg);
       }

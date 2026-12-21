@@ -419,17 +419,24 @@ function createLeaveRequestService({ repositories, dayReevaluator, now = () => n
     /** Owner screen: every unit with its four roles, and the people who can be picked. ADMIN only. */
     async committees(auth) {
       if (!isAdmin(auth)) throw new HttpError(403, 'FORBIDDEN', 'Only an administrator manages the approval committee');
-      const people = (await repositories.employees.list()).filter(activeEmployee);
+      const everyone = await repositories.employees.list();
+      const people = everyone.filter(activeEmployee);
       const byUid = new Map(people.map((e) => [e.employeeUid, e]));
       const assigned = await repositories.leaveCommittee.list();
       const memberships = typeof repositories.authorization?.listMemberships === 'function' ? await repositories.authorization.listMemberships() : [];
       const unitOfPerson = new Map(memberships.filter((m) => divisionOf(m.orgUnitCode)).map((m) => [m.employeeUid, m.orgUnitCode]));
+      const personView = (e) => ({
+        employeeUid: e.employeeUid, employeeId: e.employeeId, name: fullName(e), position: e.position || null, unitCode: unitOfPerson.get(e.employeeUid) || null,
+        titleTh: e.titleTh || null, firstNameTh: e.firstNameTh, lastNameTh: e.lastNameTh, email: e.email, department: e.department, role: e.role,
+        attendanceExempt: Boolean(e.attendanceExempt), endDate: e.endDate || null,
+      });
+      const byCode = (a, b) => String(a.employeeId).localeCompare(String(b.employeeId), 'en', { numeric: true });
       return {
         roles: COMMITTEE_ROLES.map((r) => ({ code: r.code, stage: r.stage, kind: r.kind, labelTh: r.labelTh, required: r.code === FINAL_ROLE })),
         units: DIVISIONS.map((d) => unitView(d, assigned, byUid)),
-        candidates: people
-          .map((e) => ({ employeeUid: e.employeeUid, employeeId: e.employeeId, name: fullName(e), position: e.position || null, unitCode: unitOfPerson.get(e.employeeUid) || null, titleTh: e.titleTh || null, firstNameTh: e.firstNameTh, lastNameTh: e.lastNameTh, email: e.email, department: e.department, role: e.role, attendanceExempt: Boolean(e.attendanceExempt) }))
-          .sort((a, b) => String(a.employeeId).localeCompare(String(b.employeeId), 'en', { numeric: true })),
+        candidates: people.map(personView).sort(byCode),
+        // People who left: only the people form shows them, so a wrong end date can be corrected.
+        former: everyone.filter((e) => e.status === 'resigned' && e.endDate).map(personView).sort(byCode),
       };
     },
 

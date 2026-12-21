@@ -83,6 +83,15 @@ test('attendanceExempt is a real boolean, set on edit only through the same audi
   for (const value of ['true', 1, null]) assert.equal(await status(service.update(ADMIN, 'u1', { attendanceExempt: value })), 400, String(value));
 });
 
+test('endDate: a real past or present day or null, and never your own account', async () => {
+  const { service, calls } = fake();
+  await service.update(ADMIN, 'u1', { endDate: '2026-11-30' });
+  await service.update(ADMIN, 'u1', { endDate: null });
+  assert.deepEqual(calls.map((c) => c[2]), [{ endDate: '2026-11-30' }, { endDate: null }]);
+  for (const value of ['2026-02-31', '30/11/2026', '2999-01-01', '', 5]) assert.equal(await status(service.update(ADMIN, 'u1', { endDate: value })), 400, String(value));
+  assert.equal(await status(service.update(ADMIN, ADMIN.employeeUid, { endDate: '2026-11-30' })), 400);
+});
+
 test('a protected role or an SSO-bound e-mail is a 409', async () => {
   const coded = (code) => async () => { throw Object.assign(new Error(code), { code }); };
   assert.equal(await status(fake({ updatePerson: coded('EMPLOYEE_ROLE_PROTECTED') }).service.update(ADMIN, 'u1', { role: 'user' })), 409);

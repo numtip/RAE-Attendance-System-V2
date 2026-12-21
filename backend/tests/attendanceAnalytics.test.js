@@ -307,3 +307,16 @@ test('people who do not record attendance are left out of the totals, but can st
   const own = await service(repos).analytics({ role: 'user', employeeUid: B }, { year: '2026', month: '3' });
   assert.equal(own.totals.employeesInScope, 1);
 });
+
+test('someone who left owes no workdays after their last day', async () => {
+  const repos = makeRepos({ dayRows: [day(), day({ date: '2026-03-31', employeeUid: B })] });
+  const withEnd = (endDate) => { repos.employees = { async list() { return employees.map((e) => (e.employeeUid === A ? { ...e, status: 'resigned', endDate } : e)); } }; };
+  const run = () => service(repos).analytics(exec, { year: '2026', month: '3' });
+  withEnd('2026-03-06'); // Friday of the first week: 5 weekdays, against 22 for the whole month
+  const report = await run();
+  assert.equal(rowOf(report, '1001').expectedDays, 5);
+  assert.equal(rowOf(report, '1001').calculatedDays, 1);
+  assert.equal(rowOf(report, '1002').expectedDays, 22);
+  withEnd('2026-02-28');
+  assert.equal(rowOf(await run(), '1001'), undefined);
+});

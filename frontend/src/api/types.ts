@@ -687,10 +687,14 @@ export interface LeaveCommittees {
   roles: { code: LeaveCommitteeRoleCode; stage: LeaveStageNo; kind: 'check' | 'endorse' | 'approve'; labelTh: string; required: boolean }[];
   units: LeaveCommitteeUnit[];
   candidates: LeaveCommitteeCandidate[];
+  /** People who left; shown only in the people form. */
+  former: LeaveCommitteeCandidate[];
 }
 export interface LeaveCommitteeCandidate {
   employeeUid: string; employeeId: string | null; name: string | null; position: string | null; unitCode: string | null;
   titleTh: string | null; firstNameTh: string; lastNameTh: string; email: string; department: string; role: string; attendanceExempt: boolean;
+  /** Last day of employment (YYYY-MM-DD); null while employed. */
+  endDate: string | null;
 }
 /** Fields the owner may enter for a person; `employeeType` is chosen on create only. */
 export interface EmployeeAdminInput {
