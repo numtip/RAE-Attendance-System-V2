@@ -64,3 +64,19 @@ test('a duplicate code or email is a 409, an unknown person a 404, fixture data 
   assert.equal(await status(fake({ updatePerson: async () => null }).service.update(ADMIN, 'nobody', { firstNameTh: 'x' })), 404);
   assert.equal(await status(fake({ createPerson: undefined }).service.create(ADMIN, person)), 503);
 });
+
+test('role: only user/executive, never your own, and not at creation', async () => {
+  const { service, calls } = fake();
+  const result = await service.update(ADMIN, 'u1', { role: 'executive' });
+  assert.deepEqual(result.changed, ['role']);
+  assert.deepEqual(calls[0][2], { role: 'executive' });
+  for (const role of ['admin', 'manager', 'EXECUTIVE', '', null]) assert.equal(await status(service.update(ADMIN, 'u1', { role })), 400, String(role));
+  assert.equal(await status(service.update(ADMIN, ADMIN.employeeUid, { role: 'user' })), 400);
+  assert.equal(await status(service.create(ADMIN, { ...person, role: 'executive' })), 400);
+});
+
+test('a protected role or an SSO-bound e-mail is a 409', async () => {
+  const coded = (code) => async () => { throw Object.assign(new Error(code), { code }); };
+  assert.equal(await status(fake({ updatePerson: coded('EMPLOYEE_ROLE_PROTECTED') }).service.update(ADMIN, 'u1', { role: 'user' })), 409);
+  assert.equal(await status(fake({ updatePerson: coded('EMPLOYEE_EMAIL_LINKED') }).service.update(ADMIN, 'u1', { email: 'a@b.co' })), 409);
+});

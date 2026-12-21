@@ -72,4 +72,56 @@ test('employee admin on MariaDB', { skip: !shouldRunMariaDb() }, async (t) => {
     await assert.rejects(service.update(admin, second.employeeUid, { employeeId: `EA${tag}9` }), (e) => e.status === 409);
     await assert.rejects(service.update(admin, randomUUID(), { position: 'x' }), (e) => e.status === 404);
   });
+
+  await t.test('an approved SSO link blocks an e-mail change, other fields still change', async () => {
+    const person = await service.create(admin, body(4));
+    created.push(person.employeeUid);
+    const [[provider]] = await pool.query("SELECT id FROM identity_providers WHERE provider_key = 'mju_sso'");
+    await pool.query(
+      `INSERT INTO employee_identity_links (employee_uid, provider_id, provider_subject, email_snapshot, status, source, approved_by, approved_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'approved', 'test', 'test', NOW(), NOW(), NOW())`, [person.employeeUid, provider.id, `subject-${tag}`, body(4).email],
+    );
+    t.after(() => pool.query('DELETE FROM employee_identity_links WHERE employee_uid = ?', [person.employeeUid]).catch(() => {}));
+    await assert.rejects(service.update(admin, person.employeeUid, { email: `new-${tag}@employee-admin.test` }), (e) => e.status === 409 && e.code === 'EMPLOYEE_EMAIL_LINKED');
+    const [[row]] = await pool.query('SELECT email FROM employees WHERE employee_uid = ?', [person.employeeUid]);
+    assert.equal(row.email, body(4).email);
+    const ok = await service.update(admin, person.employeeUid, { position: 'ตำแหน่งใหม่', email: body(4).email });
+    assert.deepEqual(ok.changed, ['position']);
+  });
+
+  await t.test('role change: executive gets the organization grant once, both audited; protected roles are refused', async () => {
+    const person = await service.create(admin, body(5));
+    created.push(person.employeeUid);
+    t.after(() => pool.query('DELETE FROM authorization_grants WHERE employee_uid = ?', [person.employeeUid]).catch(() => {}));
+    await service.update(admin, person.employeeUid, { role: 'executive' });
+    await service.update(admin, person.employeeUid, { role: 'user' });
+    await service.update(admin, person.employeeUid, { role: 'executive' });
+    const [[row]] = await pool.query('SELECT role FROM employees WHERE employee_uid = ?', [person.employeeUid]);
+    assert.equal(row.role, 'executive');
+    const [grants] = await pool.query("SELECT scope_type, role FROM authorization_grants WHERE employee_uid = ?", [person.employeeUid]);
+    assert.equal(grants.length, 1, 'the grant is added once, not per change');
+    assert.deepEqual({ ...grants[0] }, { scope_type: 'organization', role: 'EXECUTIVE' });
+    const [audit] = await pool.query("SELECT before_json, after_json FROM employee_admin_audit WHERE employee_uid = ? AND action = 'update' ORDER BY id", [person.employeeUid]);
+    assert.equal(audit.length, 3);
+    assert.deepEqual(JSON.parse(audit[0].after_json), { role: 'executive', organizationGrantAdded: true });
+    assert.deepEqual(JSON.parse(audit[1].before_json), { role: 'executive' });
+    assert.equal(JSON.parse(audit[2].after_json).organizationGrantAdded, false);
+
+    await pool.query("UPDATE employees SET role = 'admin' WHERE employee_uid = ?", [person.employeeUid]);
+    await assert.rejects(service.update(admin, person.employeeUid, { role: 'user' }), (e) => e.status === 409 && e.code === 'EMPLOYEE_ROLE_PROTECTED');
+  });
+
+  await t.test('the personnel import records a role change with its operator', async () => {
+    const person = await service.create(admin, body(6));
+    created.push(person.employeeUid);
+    const fields = { titleTh: null, firstNameTh: 'ทดสอบ', lastNameTh: 'ผู้บริหาร6', position: null, department: 'สำนักวิจัยฯ', employeeType: 'university', status: 'active', role: 'admin' };
+    assert.equal(await repositories.employees.updateProfile(person.employeeUid, fields, admin.employeeUid), true);
+    const [audit] = await pool.query("SELECT before_json, after_json FROM employee_admin_audit WHERE employee_uid = ? AND action = 'update'", [person.employeeUid]);
+    assert.deepEqual(JSON.parse(audit[0].before_json), { role: 'user' });
+    assert.deepEqual(JSON.parse(audit[0].after_json), { role: 'admin', source: 'profile_import' });
+    assert.equal(await repositories.employees.updateProfile(person.employeeUid, fields, admin.employeeUid), true);
+    const [again] = await pool.query("SELECT id FROM employee_admin_audit WHERE employee_uid = ? AND action = 'update'", [person.employeeUid]);
+    assert.equal(again.length, 1, 'an unchanged role writes no audit row');
+    assert.equal(await repositories.employees.updateProfile(randomUUID(), fields, admin.employeeUid), false);
+  });
 });

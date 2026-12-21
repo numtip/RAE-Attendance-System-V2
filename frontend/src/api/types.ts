@@ -690,12 +690,13 @@ export interface LeaveCommittees {
 }
 export interface LeaveCommitteeCandidate {
   employeeUid: string; employeeId: string | null; name: string | null; position: string | null; unitCode: string | null;
-  titleTh: string | null; firstNameTh: string; lastNameTh: string; email: string; department: string;
+  titleTh: string | null; firstNameTh: string; lastNameTh: string; email: string; department: string; role: string;
 }
 /** Fields the owner may enter for a person; `employeeType` is chosen on create only. */
 export interface EmployeeAdminInput {
   employeeId: string; titleTh: string; firstNameTh: string; lastNameTh: string; email: string; department: string; position: string;
 }
+export type EmployeeAdminRole = 'user' | 'executive';
 export type EmployeeAdminType = 'university' | 'department' | 'contract' | 'procurement_academic';
 export interface LeaveRequestDecisionInfo {
   name: string | null;
