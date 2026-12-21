@@ -11,6 +11,7 @@ function publicFields(row) {
     employeeType: row.employeeType,
     status: row.status,
     role: row.role,
+    attendanceExempt: Boolean(row.attendanceExempt),
   };
 }
 

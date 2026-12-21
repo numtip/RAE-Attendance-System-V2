@@ -52,6 +52,18 @@ test('organization report: EMPLOYEE, a bare ADMIN and a manager without a grant 
   }
 });
 
+test('organization report: people who do not record attendance are not counted', async () => {
+  const repositories = createFixtureRepositories();
+  repositories.authorization = { async grantsFor() { return ORG; }, async uidsInOrgUnits() { return []; } };
+  const everyone = await repositories.employees.list();
+  const run = () => createOrganizationReportService({ repositories }).organization({ role: 'executive', employeeUid: operatorUid }, { year: '2026', month: '3' });
+  const before = await run();
+  repositories.employees.list = async () => everyone.map((e) => (e.employeeUid === staffUid ? { ...e, attendanceExempt: true } : e));
+  const after = await run();
+  assert.equal(after.totals.employeesInScope, before.totals.employeesInScope - 1);
+  assert.ok(!after.rows.some((row) => row.employeeId === 'E-USER'));
+});
+
 test('organization report: an organization executive sees every employee with stored totals only', async () => {
   const { service, auth } = build({ role: 'executive', grants: ORG });
   const report = await service.organization(auth, { year: '2026', month: '3' });

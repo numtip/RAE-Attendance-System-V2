@@ -19,6 +19,7 @@ const blank = (): EmployeeAdminInput => ({ employeeId: '', titleTh: '', firstNam
 const editing = ref('');
 const type = ref<EmployeeAdminType>('university');
 const role = ref<string>('user');
+const attendanceExempt = ref(false);
 const form = reactive<EmployeeAdminInput>(blank());
 const busy = ref(false);
 const error = ref<string | null>(null);
@@ -32,6 +33,7 @@ watch(editing, () => {
     ? { employeeId: p.employeeId ?? '', titleTh: p.titleTh ?? '', firstNameTh: p.firstNameTh, lastNameTh: p.lastNameTh, email: p.email, department: p.department, position: p.position ?? '' }
     : blank());
   role.value = current.value?.role ?? 'user';
+  attendanceExempt.value = current.value?.attendanceExempt ?? false;
   error.value = null;
 });
 
@@ -42,7 +44,7 @@ async function save() {
   error.value = null;
   try {
     if (current.value) {
-      const { changed } = await api.employeeUpdate(current.value.employeeUid, { ...form, ...(roleLocked.value ? {} : { role: role.value as EmployeeAdminRole }) });
+      const { changed } = await api.employeeUpdate(current.value.employeeUid, { ...form, attendanceExempt: attendanceExempt.value, ...(roleLocked.value ? {} : { role: role.value as EmployeeAdminRole }) });
       emit('saved', changed.length ? `แก้ไขข้อมูล ${form.firstNameTh} ${form.lastNameTh} แล้ว` : 'ไม่มีข้อมูลที่เปลี่ยนแปลง');
     } else {
       await api.employeeCreate({ ...form, employeeType: type.value });
@@ -89,6 +91,10 @@ async function save() {
         <select v-model="type"><option v-for="t in TYPES" :key="t.value" :value="t.value">{{ t.label }}</option></select>
       </label>
     </div>
+    <label v-if="current" class="check">
+      <input v-model="attendanceExempt" type="checkbox" />
+      <span>ไม่นับในรายงานลงเวลา (สำหรับผู้ที่ไม่ได้สแกนลงเวลา เช่น ผู้อำนวยการ)</span>
+    </label>
     <p v-if="error" class="callout" role="alert">{{ error }}</p>
     <div class="actions">
       <button type="button" class="btn btn--primary" :disabled="missing || busy" @click="save">{{ busy ? 'กำลังบันทึก…' : current ? 'บันทึกการแก้ไข' : 'เพิ่มบุคลากร' }}</button>
@@ -103,5 +109,6 @@ async function save() {
 .grid { display: grid; gap: 0.85rem; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); }
 .grid .field, .person .field { min-width: 0; }
 .grid input, .person select { width: 100%; max-width: 100%; min-width: 0; }
+.check { display: flex; gap: 0.5rem; align-items: center; }
 .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 </style>

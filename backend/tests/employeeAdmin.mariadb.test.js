@@ -1,5 +1,5 @@
 /**
- * Owner adds/edits people on the REAL MariaDB schema (migrations 002 + 033 + 040): the row, its audit row and the
+ * Owner adds/edits people on the REAL MariaDB schema (migrations 002 + 033 + 040 + 041): the row, its audit row and the
  * unique keys. Skipped where no database exists.
  */
 const assert = require('node:assert/strict');
@@ -109,6 +109,21 @@ test('employee admin on MariaDB', { skip: !shouldRunMariaDb() }, async (t) => {
 
     await pool.query("UPDATE employees SET role = 'admin' WHERE employee_uid = ?", [person.employeeUid]);
     await assert.rejects(service.update(admin, person.employeeUid, { role: 'user' }), (e) => e.status === 409 && e.code === 'EMPLOYEE_ROLE_PROTECTED');
+  });
+
+  await t.test('attendanceExempt: counted by default, set and cleared with one audit row each', async () => {
+    const person = await service.create(admin, body(7));
+    created.push(person.employeeUid);
+    const flag = async () => (await repositories.employees.list()).find((p) => p.employeeUid === person.employeeUid).attendanceExempt;
+    assert.equal(await flag(), false);
+    assert.deepEqual((await service.update(admin, person.employeeUid, { attendanceExempt: true })).changed, ['attendanceExempt']);
+    assert.equal(await flag(), true);
+    assert.equal((await repositories.employees.findByUid(person.employeeUid)).attendanceExempt, true);
+    assert.deepEqual((await service.update(admin, person.employeeUid, { attendanceExempt: true })).changed, []);
+    await service.update(admin, person.employeeUid, { attendanceExempt: false });
+    assert.equal(await flag(), false);
+    const [audit] = await pool.query("SELECT id FROM employee_admin_audit WHERE employee_uid = ? AND action = 'update'", [person.employeeUid]);
+    assert.equal(audit.length, 2);
   });
 
   await t.test('the personnel import records a role change with its operator', async () => {

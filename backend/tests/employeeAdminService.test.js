@@ -75,6 +75,14 @@ test('role: only user/executive, never your own, and not at creation', async () 
   assert.equal(await status(service.create(ADMIN, { ...person, role: 'executive' })), 400);
 });
 
+test('attendanceExempt is a real boolean, set on edit only through the same audited update', async () => {
+  const { service, calls } = fake();
+  await service.update(ADMIN, 'u1', { attendanceExempt: true });
+  await service.update(ADMIN, 'u1', { attendanceExempt: false });
+  assert.deepEqual(calls.map((c) => c[2]), [{ attendanceExempt: 1 }, { attendanceExempt: 0 }]);
+  for (const value of ['true', 1, null]) assert.equal(await status(service.update(ADMIN, 'u1', { attendanceExempt: value })), 400, String(value));
+});
+
 test('a protected role or an SSO-bound e-mail is a 409', async () => {
   const coded = (code) => async () => { throw Object.assign(new Error(code), { code }); };
   assert.equal(await status(fake({ updatePerson: coded('EMPLOYEE_ROLE_PROTECTED') }).service.update(ADMIN, 'u1', { role: 'user' })), 409);
