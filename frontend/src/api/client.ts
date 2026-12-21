@@ -214,7 +214,7 @@ export const api = {
     apiRequest<import('./types').LeaveCommitteeUnit>(`/leave-requests/committees/${encodeURIComponent(unitCode)}`, { method: 'PUT', body: { assignments } }),
   employeeCreate: (body: import('./types').EmployeeAdminInput & { employeeType: import('./types').EmployeeAdminType }) =>
     apiRequest<{ employeeUid: string }>('/employees', { method: 'POST', body }),
-  employeeUpdate: (employeeUid: string, body: Partial<import('./types').EmployeeAdminInput>) =>
+  employeeUpdate: (employeeUid: string, body: Partial<import('./types').EmployeeAdminInput> & { role?: import('./types').EmployeeAdminRole }) =>
     apiRequest<{ employeeUid: string; changed: string[] }>(`/employees/${encodeURIComponent(employeeUid)}`, { method: 'PATCH', body }),
   leaveRequestDecide: (requestUid: string, action: 'approve' | 'reject', signature: string, note?: string) =>
     apiRequest<import('./types').LeaveRequestDecisionResult>(`/leave-requests/${encodeURIComponent(requestUid)}/decision`, { method: 'POST', body: { action, signature, ...(note ? { note } : {}) } }),

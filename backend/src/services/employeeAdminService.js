@@ -10,6 +10,7 @@ const FIELDS = [
 ];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CODE = /^[A-Za-z0-9._-]+$/;
+const ROLES_SETTABLE = ['user', 'executive'];
 const bad = (message) => new HttpError(400, 'VALIDATION_ERROR', message);
 
 /** Trim and validate the fields present in `body` (all of them on create). Empty optional text becomes null. */
@@ -31,6 +32,7 @@ function clean(body, { create }) {
   }
   if (out.employeeId && !CODE.test(out.employeeId)) throw bad('employeeId may contain only letters, digits, . _ -');
   if (out.email && !EMAIL.test(out.email)) throw bad('email is not valid');
+  if (create && 'role' in body) throw bad('role is set after the person is added');
   if (create && !TYPES.includes(body.employeeType)) throw bad(`employeeType must be one of ${TYPES.join(', ')}`);
   if (!create && 'employeeType' in body) throw bad('employeeType cannot be changed here');
   if (create) out.employeeType = body.employeeType;
@@ -43,9 +45,16 @@ function createEmployeeAdminService({ repositories, uuidFactory } = {}) {
     // Fixture data has no write path for this: refuse instead of pretending it was saved.
     if (typeof repositories.employees.createPerson !== 'function') throw new HttpError(503, 'DB_UNAVAILABLE', 'Managing people requires MariaDB');
   }
-  const conflict = (error) => (error?.code === 'EMPLOYEE_DUPLICATE'
-    ? new HttpError(409, 'EMPLOYEE_DUPLICATE', error.field === 'email' ? 'Email is already used by another person' : 'Employee code is already used by another person', { field: error.field })
-    : error);
+  const CONFLICTS = {
+    EMPLOYEE_ROLE_PROTECTED: 'The admin and manager roles are not changed from this screen',
+    EMPLOYEE_EMAIL_LINKED: 'The e-mail is bound to an approved SSO sign-in link; changing it would lock the person out',
+  };
+  const conflict = (error) => {
+    if (error?.code === 'EMPLOYEE_DUPLICATE') {
+      return new HttpError(409, 'EMPLOYEE_DUPLICATE', error.field === 'email' ? 'Email is already used by another person' : 'Employee code is already used by another person', { field: error.field });
+    }
+    return CONFLICTS[error?.code] ? new HttpError(409, error.code, CONFLICTS[error.code]) : error;
+  };
 
   return {
     /** Add a person (active, role `user`). The uid is a new UUIDv4; nothing is matched or merged with anyone else. */
@@ -59,10 +68,15 @@ function createEmployeeAdminService({ repositories, uuidFactory } = {}) {
       return { employeeUid, ...person, status: 'active', role: 'user' };
     },
 
-    /** Edit code, title, names, email, department or position of one person. Role, status and type are not editable here. */
+    /** Edit code, title, names, email, department, position or role (user/executive) of one person. Status and type are not editable here. */
     async update(auth, employeeUid, body) {
       guard(auth);
       const fields = clean(body, { create: false });
+      if ('role' in body) {
+        if (!ROLES_SETTABLE.includes(body.role)) throw bad(`role must be one of ${ROLES_SETTABLE.join(', ')}`);
+        if (employeeUid === auth.employeeUid) throw bad('You cannot change your own role');
+        fields.role = body.role;
+      }
       if (!Object.keys(fields).length) throw bad('Nothing to change');
       let changed;
       try {

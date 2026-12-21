@@ -4,8 +4,9 @@ const { mapRow, mapRows } = require('./rowMapper');
 const isDuplicate = (error) => error && (error.code === 'ER_DUP_ENTRY' || error.errno === 1062);
 const COLUMN = {
   employeeId: 'employee_id', titleTh: 'title_th', firstNameTh: 'first_name_th', lastNameTh: 'last_name_th',
-  email: 'email', department: 'department', position: 'position',
+  email: 'email', department: 'department', position: 'position', role: 'role',
 };
+const coded = (code, message) => Object.assign(new Error(message), { code });
 
 /** A duplicate key on employee_id or email becomes a coded error the service turns into a 409. */
 function duplicateError(error) {
@@ -53,7 +54,7 @@ function createEmployeeMariaDbRepository(pool) {
       try {
         await connection.beginTransaction();
         const [rows] = await connection.query(
-          `SELECT employee_id, title_th, first_name_th, last_name_th, email, department, position
+          `SELECT employee_id, title_th, first_name_th, last_name_th, email, department, position, role
              FROM employees WHERE employee_uid = ? FOR UPDATE`, [employeeUid],
         );
         if (!rows[0]) { await connection.rollback(); return null; }
@@ -64,14 +65,34 @@ function createEmployeeMariaDbRepository(pool) {
           if (current !== value) { before[field] = current; after[field] = value; }
         }
         const changed = Object.keys(after);
+        // Admin and manager roles carry their own grants and are never moved by this screen.
+        if ('role' in after && ['admin', 'manager'].includes(rows[0].role)) throw coded('EMPLOYEE_ROLE_PROTECTED', 'This role is not changed here');
+        // An approved SSO link keeps the e-mail it was approved with (ADR-004); changing it would lock the person out.
+        if ('email' in after) {
+          const [linked] = await connection.query(
+            "SELECT 1 FROM employee_identity_links WHERE employee_uid = ? AND status = 'approved' AND email_snapshot IS NOT NULL LIMIT 1", [employeeUid],
+          );
+          if (linked.length) throw coded('EMPLOYEE_EMAIL_LINKED', 'E-mail is bound to an approved SSO link');
+        }
         if (changed.length) {
           await connection.query(
             `UPDATE employees SET ${changed.map((f) => `${COLUMN[f]} = ?`).join(', ')}, updated_at = NOW() WHERE employee_uid = ?`,
             [...changed.map((f) => after[f]), employeeUid],
           );
+          // An executive sees the whole organization only through this grant; give it once, in the same transaction.
+          const audited = { ...after };
+          if (after.role === 'executive') {
+            const [grant] = await connection.query(
+              `INSERT INTO authorization_grants (employee_uid, role, scope_type, org_unit_code, created_at, updated_at)
+               SELECT ?, 'EXECUTIVE', 'organization', NULL, NOW(), NOW() FROM DUAL
+                WHERE NOT EXISTS (SELECT 1 FROM authorization_grants WHERE employee_uid = ? AND role = 'EXECUTIVE' AND scope_type = 'organization')`,
+              [employeeUid, employeeUid],
+            );
+            audited.organizationGrantAdded = grant.affectedRows > 0;
+          }
           await connection.query(
             `INSERT INTO employee_admin_audit (employee_uid, action, actor_uid, before_json, after_json, created_at)
-             VALUES (?, 'update', ?, ?, ?, NOW())`, [employeeUid, actorUid, JSON.stringify(before), JSON.stringify(after)],
+             VALUES (?, 'update', ?, ?, ?, NOW())`, [employeeUid, actorUid, JSON.stringify(before), JSON.stringify(audited)],
           );
         }
         await connection.commit();
@@ -145,16 +166,36 @@ function createEmployeeMariaDbRepository(pool) {
      * Profile fields only (title, display name, position, department, type, status, role). Never touches
      * credentials, email, identifiers or login counters. Returns true when a row matched.
      */
-    async updateProfile(employeeUid, fields) {
-      const [result] = await pool.query(
-        `UPDATE employees
-            SET title_th = ?, first_name_th = ?, last_name_th = ?, position = ?, department = ?,
-                employee_type = ?, status = ?, role = ?, updated_at = NOW()
-          WHERE employee_uid = ?`,
-        [fields.titleTh, fields.firstNameTh, fields.lastNameTh, fields.position, fields.department,
-          fields.employeeType, fields.status, fields.role, employeeUid],
-      );
-      return result.affectedRows > 0;
+    async updateProfile(employeeUid, fields, actorUid = null) {
+      const connection = await pool.getConnection();
+      try {
+        await connection.beginTransaction();
+        const [rows] = await connection.query('SELECT role FROM employees WHERE employee_uid = ? FOR UPDATE', [employeeUid]);
+        if (!rows[0]) { await connection.rollback(); return false; }
+        await connection.query(
+          `UPDATE employees
+              SET title_th = ?, first_name_th = ?, last_name_th = ?, position = ?, department = ?,
+                  employee_type = ?, status = ?, role = ?, updated_at = NOW()
+            WHERE employee_uid = ?`,
+          [fields.titleTh, fields.firstNameTh, fields.lastNameTh, fields.position, fields.department,
+            fields.employeeType, fields.status, fields.role, employeeUid],
+        );
+        // Every role change leaves a trail; the personnel import passes the operator it already authenticated.
+        if (actorUid && rows[0].role !== fields.role) {
+          await connection.query(
+            `INSERT INTO employee_admin_audit (employee_uid, action, actor_uid, before_json, after_json, created_at)
+             VALUES (?, 'update', ?, ?, ?, NOW())`,
+            [employeeUid, actorUid, JSON.stringify({ role: rows[0].role }), JSON.stringify({ role: fields.role, source: 'profile_import' })],
+          );
+        }
+        await connection.commit();
+        return true;
+      } catch (error) {
+        await connection.rollback();
+        throw error;
+      } finally {
+        connection.release();
+      }
     },
 
     async list() {

@@ -176,7 +176,7 @@ async function runEmployeeProfileImport(argv, { container }) {
   }
   let written = 0;
   for (const { employeeUid, fields } of plan) {
-    if (await repositories.employees.updateProfile(employeeUid, fields)) written += 1;
+    if (await repositories.employees.updateProfile(employeeUid, fields, options.operator)) written += 1;
   }
   return { exitCode: EXIT.OK, report: { mode: 'apply', written: true, ...counts, changed, rowsUpdated: written } };
 }

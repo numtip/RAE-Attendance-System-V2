@@ -428,7 +428,7 @@ function createLeaveRequestService({ repositories, dayReevaluator, now = () => n
         roles: COMMITTEE_ROLES.map((r) => ({ code: r.code, stage: r.stage, kind: r.kind, labelTh: r.labelTh, required: r.code === FINAL_ROLE })),
         units: DIVISIONS.map((d) => unitView(d, assigned, byUid)),
         candidates: people
-          .map((e) => ({ employeeUid: e.employeeUid, employeeId: e.employeeId, name: fullName(e), position: e.position || null, unitCode: unitOfPerson.get(e.employeeUid) || null, titleTh: e.titleTh || null, firstNameTh: e.firstNameTh, lastNameTh: e.lastNameTh, email: e.email, department: e.department }))
+          .map((e) => ({ employeeUid: e.employeeUid, employeeId: e.employeeId, name: fullName(e), position: e.position || null, unitCode: unitOfPerson.get(e.employeeUid) || null, titleTh: e.titleTh || null, firstNameTh: e.firstNameTh, lastNameTh: e.lastNameTh, email: e.email, department: e.department, role: e.role }))
           .sort((a, b) => String(a.employeeId).localeCompare(String(b.employeeId), 'en', { numeric: true })),
       };
     },
