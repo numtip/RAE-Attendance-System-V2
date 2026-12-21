@@ -1,3 +1,22 @@
+# STATUS — 2026-12-21 (supersedes the 2026-12-17 section below where they differ)
+
+**Gate:** `DAY_20261221_CLOSED`. `main` `75f8e86` (PR #162) is **deployed**: backend `dark-75f8e86`, frontend
+`index-DbfxKYnv.js`, schema through `042_employee_end_date.sql`. Day summary:
+[`../reports/EOD_2026-12-21.md`](../reports/EOD_2026-12-21.md).
+
+- PRs #155–#162 are live: people form, audited role changes, `sso:link`, "not counted in attendance reports", admin with
+  organization scope, employment end date.
+- The three division committees are set, seat 4 included. No leave request has been filed yet.
+- Attendance is imported up to 2026-12-08. All 10,901 daily rows are still on AR-0001; the read-only R1 dry run was done
+  (218 rows would change) and **no backfill was run**.
+- 16 December 2026 is an approved special holiday (D-2026-12-21-01).
+
+**Rollback of the last deploy:** restore `docker-compose.yml.bak-pre-75f8e86` and recreate the backend, restore the contents of
+`frontend-dist.prev-75f8e86`, and only then run `database/rollbacks/042_employee_end_date.down.sql`. It drops the recorded
+end dates.
+
+---
+
 # STATUS — 2026-12-17 (supersedes the 2026-12-08 section below where they differ)
 
 **Gate:** `DAY_20261217_CLOSED`. `main` `0daa418` (PR #153) is **deployed**: `prod-dark` runs backend

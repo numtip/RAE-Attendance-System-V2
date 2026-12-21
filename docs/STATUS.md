@@ -1,3 +1,5 @@
+> **Newest status: [`memory/STATUS.md`](memory/STATUS.md) (2026-12-21).** The sections below are older and kept as history.
+
 # Status — 2026-11-24 (current)
 
 **Gate:** `ATTENDANCE_DATA_COMPLETE = PARTIAL` · LEAVE_SOFTWARE_COMPLETE · LEAVE_PRODUCTION_LIVE stand.
