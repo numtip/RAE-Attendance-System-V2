@@ -44,7 +44,8 @@ async function resolveScope(auth, repositories, domain) {
   const uids = new Set([auth.employeeUid]);
 
   const organizationGrant = grants.some((grant) => grant.scopeType === 'organization' && grant.role === ROLES.EXECUTIVE);
-  if (role === ROLES.EXECUTIVE && organizationGrant) {
+  // The grant is what opens the organization; an ADMIN without one stays self-only (docs/AUTHORIZATION_MODEL.md).
+  if ((role === ROLES.EXECUTIVE || role === ROLES.ADMIN) && organizationGrant) {
     return { role, all: true, broad: true, uids };
   }
 
