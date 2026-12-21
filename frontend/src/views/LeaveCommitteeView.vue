@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { ApiError, api } from '../api/client';
 import type { LeaveCommitteeRoleCode, LeaveCommittees, LeaveCommitteeUnit } from '../api/types';
 import AsyncState from '../components/AsyncState.vue';
+import EmployeeAdminForm from '../components/EmployeeAdminForm.vue';
 import LeaveCommitteeTable from '../components/LeaveCommitteeTable.vue';
 import PageHeader from '../components/PageHeader.vue';
 import { errorMessageTh } from '../utils/i18n';
@@ -18,8 +19,8 @@ const draft = reactive<Record<string, Record<string, string>>>({});
 function reset(unit: LeaveCommitteeUnit) {
   draft[unit.code] = Object.fromEntries(unit.assignments.map((a) => [a.roleCode, a.employeeUid ?? '']));
 }
-async function load() {
-  loading.value = true;
+async function load(silent = false) {
+  loading.value = !silent;
   error.value = null;
   try {
     data.value = await api.leaveCommittees();
@@ -57,6 +58,14 @@ async function save(unit: LeaveCommitteeUnit) {
   }
 }
 
+/** After the owner added or edited a person: refresh the pick lists, but keep unsaved seat choices. */
+async function personSaved(text: string) {
+  const keep = JSON.parse(JSON.stringify(draft));
+  await load(true);
+  for (const code of Object.keys(keep)) if (draft[code]) Object.assign(draft[code], keep[code]);
+  notice.value = { kind: 'ok', text };
+}
+
 const label = (c: { name: string | null; position: string | null; employeeId: string | null }) => [c.employeeId, c.name, c.position].filter(Boolean).join(' · ');
 const preview = (unit: LeaveCommitteeUnit) => unit.assignments.filter((a) => a.employeeUid).map((a) => ({
   stage: a.stage, roleCode: a.roleCode, roleLabel: a.roleLabel, name: a.name, position: a.position, format: 'โครงสร้าง',
@@ -77,6 +86,7 @@ onMounted(load);
 
     <AsyncState :loading="loading" :error="error" :empty="false">
       <template v-if="data">
+        <EmployeeAdminForm :people="data.candidates" @saved="personSaved" />
         <article v-for="unit in units" :key="unit.code" class="card unit">
           <header class="unit-head">
             <h3>{{ unit.nameTh }}</h3>

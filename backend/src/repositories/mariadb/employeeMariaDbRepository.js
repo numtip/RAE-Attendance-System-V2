@@ -1,8 +1,89 @@
 const { publicFields } = require('../employeeMapper');
 const { mapRow, mapRows } = require('./rowMapper');
 
+const isDuplicate = (error) => error && (error.code === 'ER_DUP_ENTRY' || error.errno === 1062);
+const COLUMN = {
+  employeeId: 'employee_id', titleTh: 'title_th', firstNameTh: 'first_name_th', lastNameTh: 'last_name_th',
+  email: 'email', department: 'department', position: 'position',
+};
+
+/** A duplicate key on employee_id or email becomes a coded error the service turns into a 409. */
+function duplicateError(error) {
+  const field = /uk_employees_email|email/i.test(error.sqlMessage || error.message) ? 'email' : 'employeeId';
+  const wrapped = new Error(`${field} is already used`);
+  wrapped.code = 'EMPLOYEE_DUPLICATE';
+  wrapped.field = field;
+  return wrapped;
+}
+
 function createEmployeeMariaDbRepository(pool) {
   return {
+    /** Owner adds a person: the row and its audit row are written in ONE transaction. Role is always `user`. */
+    async createPerson(person, actorUid) {
+      const connection = await pool.getConnection();
+      try {
+        await connection.beginTransaction();
+        await connection.query(
+          `INSERT INTO employees (employee_uid, employee_id, title_th, first_name_th, last_name_th, email, department,
+                                  position, employee_type, status, role, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 'user', NOW(), NOW())`,
+          [person.employeeUid, person.employeeId, person.titleTh, person.firstNameTh, person.lastNameTh, person.email,
+            person.department, person.position, person.employeeType],
+        );
+        const { employeeUid, ...after } = person;
+        await connection.query(
+          `INSERT INTO employee_admin_audit (employee_uid, action, actor_uid, before_json, after_json, created_at)
+           VALUES (?, 'create', ?, NULL, ?, NOW())`, [employeeUid, actorUid, JSON.stringify(after)],
+        );
+        await connection.commit();
+      } catch (error) {
+        await connection.rollback();
+        throw isDuplicate(error) ? duplicateError(error) : error;
+      } finally {
+        connection.release();
+      }
+    },
+
+    /**
+     * Owner edits identity fields (code, title, names, email, department, position). Only fields that really change are
+     * written and audited (before/after). Returns the changed field names, or null when the person does not exist.
+     */
+    async updatePerson(employeeUid, fields, actorUid) {
+      const connection = await pool.getConnection();
+      try {
+        await connection.beginTransaction();
+        const [rows] = await connection.query(
+          `SELECT employee_id, title_th, first_name_th, last_name_th, email, department, position
+             FROM employees WHERE employee_uid = ? FOR UPDATE`, [employeeUid],
+        );
+        if (!rows[0]) { await connection.rollback(); return null; }
+        const before = {};
+        const after = {};
+        for (const [field, value] of Object.entries(fields)) {
+          const current = rows[0][COLUMN[field]] ?? null;
+          if (current !== value) { before[field] = current; after[field] = value; }
+        }
+        const changed = Object.keys(after);
+        if (changed.length) {
+          await connection.query(
+            `UPDATE employees SET ${changed.map((f) => `${COLUMN[f]} = ?`).join(', ')}, updated_at = NOW() WHERE employee_uid = ?`,
+            [...changed.map((f) => after[f]), employeeUid],
+          );
+          await connection.query(
+            `INSERT INTO employee_admin_audit (employee_uid, action, actor_uid, before_json, after_json, created_at)
+             VALUES (?, 'update', ?, ?, ?, NOW())`, [employeeUid, actorUid, JSON.stringify(before), JSON.stringify(after)],
+          );
+        }
+        await connection.commit();
+        return changed;
+      } catch (error) {
+        await connection.rollback();
+        throw isDuplicate(error) ? duplicateError(error) : error;
+      } finally {
+        connection.release();
+      }
+    },
+
     async findByEmail(email) {
       const [rows] = await pool.query(
         `SELECT employee_uid, employee_id, title_th, first_name_th, last_name_th, first_name_en, last_name_en,

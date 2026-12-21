@@ -10,6 +10,7 @@ const { createAttendanceController } = require('../../controllers/attendanceCont
 const { createLeaveController } = require('../../controllers/leaveController');
 const { createAuthService } = require('../../services/authService');
 const { createEmployeeService } = require('../../services/employeeService');
+const { createEmployeeAdminService } = require('../../services/employeeAdminService');
 const { createAttendanceService } = require('../../services/attendanceService');
 const { createAttendanceRecordService } = require('../../services/attendanceRecordService');
 const { createFacescanAttendanceIngestionService } = require('../../services/facescanAttendanceIngestionService');
@@ -119,6 +120,9 @@ function createV1Router(container) {
   router.get('/auth/sso/signout', sso.signout);
   router.all('/auth/sso/signout', methodNotAllowed('GET'));
 
+  const employeeAdmin = createEmployeeAdminService(container);
+  router.post('/employees', authenticate, asyncRoute(async (req, res) => success(res, await employeeAdmin.create(req.auth, req.body), 'เพิ่มบุคลากรแล้ว', 201)));
+  router.patch('/employees/:employeeUid', authenticate, asyncRoute(async (req, res) => success(res, await employeeAdmin.update(req.auth, req.params.employeeUid, req.body), 'บันทึกข้อมูลบุคลากรแล้ว')));
   router.get('/employees', authenticate, employees.list);
   router.get('/employees/:employeeUid/attendance', authenticate, employees.attendance);
   router.get('/employees/:employeeUid', authenticate, employees.detail);
