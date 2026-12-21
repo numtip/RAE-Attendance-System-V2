@@ -7,8 +7,8 @@ const { createIdentityResolutionService } = require('../services/identityResolut
  *   sso:link --employee-id 4000,4001 [--confirm --operator <employee_uid>]
  *
  * Dry run (default) needs no national ID: it only says which codes are ready (employee exists, active, has an e-mail, has no
- * approved link yet). `--confirm` then asks for each ready person's national ID on the terminal (hidden, never echoed, never
- * written, never printed, refused unless stdin is a terminal), derives the same application-scoped HMAC subject the SSO login
+ * approved link yet). `--confirm` then asks for each ready person's national ID on the terminal (echoed on that terminal so it can be checked
+ * against the card, never written, never reported, refused unless stdin is a terminal), derives the same application-scoped HMAC subject the SSO login
  * derives, and creates the link as `candidate` and then `approved` by the operator, through the same service every other link
  * goes through (subject guard, one approved link per employee, one employee per subject).
  *
@@ -54,11 +54,11 @@ function isValidThaiNationalId(value) {
 }
 
 /**
- * Reads one line from the terminal in raw mode. The question stays on screen (the operator must see WHICH employee the
- * card is for) and each typed character shows as `*`, so the digits themselves are never echoed. readline is not used:
- * with its output muted it also erases the prompt line.
+ * Reads one line from the terminal in raw mode and echoes the digits as they are typed, so the operator can check them
+ * against the card before pressing Enter. The ID appears on the operator's own terminal only (and in its scrollback);
+ * it is never written to a file or to the report.
  */
-function readHidden(prompt) {
+function readTyped(prompt) {
   return new Promise((resolve) => {
     const { stdin, stdout } = process;
     let typed = '';
@@ -75,7 +75,7 @@ function readHidden(prompt) {
         if (ch === '\u0003') { stdin.setRawMode(false); stdout.write('\n'); process.exit(130); }
         if (ch === '\u007f' || ch === '\b') {
           if (typed.length > 0) { typed = typed.slice(0, -1); stdout.write('\b \b'); }
-        } else { typed += ch; stdout.write('*'); }
+        } else if (/[0-9]/.test(ch)) { typed += ch; stdout.write(ch); }
       }
     }
     stdout.write(prompt);
@@ -86,7 +86,7 @@ function readHidden(prompt) {
   });
 }
 
-async function runSsoLink(argv, { container, readSecret = readHidden, isTty = Boolean(process.stdin.isTTY), derive } = {}) {
+async function runSsoLink(argv, { container, readSecret = readTyped, isTty = Boolean(process.stdin.isTTY), derive } = {}) {
   const parsed = parseArgs(argv);
   if (parsed.error) return { exitCode: EXIT.USAGE, report: { refused: parsed.error } };
   const { options } = parsed;
@@ -126,7 +126,7 @@ async function runSsoLink(argv, { container, readSecret = readHidden, isTty = Bo
   }
   const ready = results.filter((r) => r.status === 'ready');
   if (ready.length > 0 && !isTty) {
-    return { exitCode: EXIT.USAGE, report: { refused: 'run this in a terminal: the national ID is typed in, hidden, and never read from a file or a pipe' } };
+    return { exitCode: EXIT.USAGE, report: { refused: 'run this in a terminal: the national ID is typed in and never read from a file or a pipe' } };
   }
 
   const deriveSubject = derive || require('../services/sso/mjuPortalAdapterBridge').deriveRaeSsoSubjectKey;
@@ -134,7 +134,7 @@ async function runSsoLink(argv, { container, readSecret = readHidden, isTty = Bo
   const approvedBy = `operator ${operator.employeeId} via sso:link`;
 
   for (const item of ready) {
-    const citizenId = await readSecret(`national ID for employee ${item.employeeId} (typed digits show as *): `);
+    const citizenId = await readSecret(`national ID for employee ${item.employeeId} (digits are shown as you type): `);
     if (!isValidThaiNationalId(citizenId)) {
       item.status = 'refused'; item.reason = 'national-id-invalid';
       continue;
@@ -166,7 +166,7 @@ async function runSsoLink(argv, { container, readSecret = readHidden, isTty = Bo
   return { exitCode: failed ? EXIT.FILE_REFUSED : EXIT.OK, report: { mode: 'apply', written: results.some((r) => r.status === 'linked'), results: publicResults() } };
 }
 
-module.exports = { runSsoLink, parseArgs, isValidThaiNationalId, readHidden };
+module.exports = { runSsoLink, parseArgs, isValidThaiNationalId, readTyped };
 
 if (require.main === module) {
   const { createContainer } = require('../container');
