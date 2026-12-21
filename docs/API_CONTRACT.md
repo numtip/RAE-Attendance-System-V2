@@ -84,3 +84,7 @@ These two paths are deliberately absent from the `## Implemented` table above, b
 ## Explicitly out of Release 1
 
 Dashboard summary, admin leave remap/sync, files, CSV import, and facescan-daily import routes. They were called by the production bundle and are recorded in `LEGACY_COMPONENT_ASSESSMENT.md`. They are not registered in this bootstrap, so they return `404`.
+
+## People management (owner only)
+
+`POST /api/v1/employees` adds a person (`employeeId`, `firstNameTh`, `lastNameTh`, `email`, `department`, `employeeType`; optional `titleTh`, `position`). The person is `active`, role `user`, with a new UUIDv4 `employee_uid`; nothing is matched or merged with anyone else. `PATCH /api/v1/employees/:employeeUid` edits `employeeId`, `titleTh`, `firstNameTh`, `lastNameTh`, `email`, `department`, `position` only (never role, status or type). Both are `ADMIN` only (403 otherwise), answer 409 `EMPLOYEE_DUPLICATE` for a code or email already in use, and write one `employee_admin_audit` row (migration 040) with the fields that changed. They need MariaDB (503 on fixture data). A new person cannot sign in until an SSO identity link is approved for them. Changing `employeeId` matters to the personnel import, which matches rows by that code.
