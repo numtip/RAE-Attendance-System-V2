@@ -3,6 +3,7 @@ const { resolveScope } = require('./authorizationService');
 const { reportHelpers } = require('./reportService');
 const { recordedLeaveByEmployee } = require('./recordedLeave');
 const { dataThrough } = require('./dataThrough');
+const { employedSince } = require('../domain/employment');
 const { writeXlsx } = require('./export/xlsxWriter');
 const { renderOrganizationPdf } = require('./export/organizationPdf');
 
@@ -28,13 +29,13 @@ function createOrganizationReportService({ repositories }) {
     if (!(scope.all || scope.broad)) {
       throw new HttpError(403, 'FORBIDDEN', 'Organization reports need an executive or manager scope; your own report is under /reports/personal');
     }
+    const { start, end } = monthBounds(year, month);
     const employees = (await repositories.employees.list())
-      .filter((employee) => employee.status === undefined || employee.status === 'active')
+      .filter((employee) => employedSince(employee, start))
       .filter((employee) => !employee.attendanceExempt) // people who do not record attendance (migration 041)
       .filter((employee) => scope.all || scope.uids.has(employee.employeeUid))
       .sort((a, b) => String(a.employeeId).localeCompare(String(b.employeeId), 'en', { numeric: true }));
 
-    const { start, end } = monthBounds(year, month);
     const recorded = await recordedLeaveByEmployee(repositories, year, month, start, end);
     const coverage = await dataThrough(repositories, start, end, thaiDate);
     const rows = await Promise.all(employees.map(async (employee) => {

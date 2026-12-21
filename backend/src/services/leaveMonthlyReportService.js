@@ -1,3 +1,4 @@
+const { employedSince } = require('../domain/employment');
 const { HttpError } = require('../utils/httpError');
 const { writeXlsx } = require('./export/xlsxWriter');
 const { renderLeaveMonthlyPdf } = require('./export/leaveMonthlyPdf');
@@ -150,7 +151,7 @@ function createLeaveMonthlyReportService({ repositories }) {
         || (code === 'ambiguous' ? 'สังกัดมากกว่าหนึ่งกอง' : 'ไม่ระบุสังกัดกอง');
 
       const everyone = (await repositories.employees.list())
-        .filter((employee) => employee.status === undefined || employee.status === 'active');
+        .filter((employee) => employedSince(employee, start));
       let employees = everyone
         .filter((employee) => (wide ? (scope.all || scope.uids.has(employee.employeeUid)) : employee.employeeUid === auth.employeeUid))
         .sort((a, b) => String(a.employeeId).localeCompare(String(b.employeeId), 'en', { numeric: true }));

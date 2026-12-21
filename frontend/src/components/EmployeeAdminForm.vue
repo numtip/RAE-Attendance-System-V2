@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { api } from '../api/client';
+import ThaiDateInput from './ThaiDateInput.vue';
 import type { EmployeeAdminInput, EmployeeAdminRole, EmployeeAdminType, LeaveCommitteeCandidate } from '../api/types';
 import { errorMessageTh } from '../utils/i18n';
 
@@ -20,6 +21,10 @@ const editing = ref('');
 const type = ref<EmployeeAdminType>('university');
 const role = ref<string>('user');
 const attendanceExempt = ref(false);
+/** Last day of employment; the date only counts while `left` is ticked. */
+const left = ref(false);
+const endDate = ref('');
+const today = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10); // Bangkok
 const form = reactive<EmployeeAdminInput>(blank());
 const busy = ref(false);
 const error = ref<string | null>(null);
@@ -34,17 +39,21 @@ watch(editing, () => {
     : blank());
   role.value = current.value?.role ?? 'user';
   attendanceExempt.value = current.value?.attendanceExempt ?? false;
+  left.value = Boolean(current.value?.endDate);
+  endDate.value = current.value?.endDate ?? today();
   error.value = null;
 });
 
 const missing = computed(() => !form.employeeId.trim() || !form.firstNameTh.trim() || !form.lastNameTh.trim() || !form.email.trim() || !form.department.trim());
 
 async function save() {
+  if (left.value && current.value && !current.value.endDate
+    && !window.confirm(`บันทึกว่า ${form.firstNameTh} ${form.lastNameTh} พ้นสภาพแล้ว? จะเข้าระบบไม่ได้ทันที`)) return;
   busy.value = true;
   error.value = null;
   try {
     if (current.value) {
-      const { changed } = await api.employeeUpdate(current.value.employeeUid, { ...form, attendanceExempt: attendanceExempt.value, ...(roleLocked.value ? {} : { role: role.value as EmployeeAdminRole }) });
+      const { changed } = await api.employeeUpdate(current.value.employeeUid, { ...form, attendanceExempt: attendanceExempt.value, ...(roleLocked.value ? {} : { endDate: left.value ? endDate.value : null }), ...(roleLocked.value ? {} : { role: role.value as EmployeeAdminRole }) });
       emit('saved', changed.length ? `แก้ไขข้อมูล ${form.firstNameTh} ${form.lastNameTh} แล้ว` : 'ไม่มีข้อมูลที่เปลี่ยนแปลง');
     } else {
       await api.employeeCreate({ ...form, employeeType: type.value });
@@ -67,7 +76,7 @@ async function save() {
       <span>เลือกคนที่จะแก้ไข</span>
       <select v-model="editing">
         <option value="">— เพิ่มบุคลากรใหม่ —</option>
-        <option v-for="p in people" :key="p.employeeUid" :value="p.employeeUid">{{ [p.employeeId, p.name].filter(Boolean).join(' · ') }}</option>
+        <option v-for="p in people" :key="p.employeeUid" :value="p.employeeUid">{{ [p.employeeId, p.name, p.endDate ? 'พ้นสภาพแล้ว' : null].filter(Boolean).join(' · ') }}</option>
       </select>
     </label>
     <div class="grid">
@@ -95,6 +104,11 @@ async function save() {
       <input v-model="attendanceExempt" type="checkbox" />
       <span>ไม่นับในรายงานลงเวลา (สำหรับผู้ที่ไม่ได้สแกนลงเวลา เช่น ผู้อำนวยการ)</span>
     </label>
+    <label v-if="current && !roleLocked" class="check">
+      <input v-model="left" type="checkbox" />
+      <span>พ้นสภาพแล้ว (ลาออก/สิ้นสุดสัญญา) — เข้าระบบไม่ได้ แต่ยังอยู่ในรายงานของช่วงที่ทำงาน</span>
+    </label>
+    <ThaiDateInput v-if="current && !roleLocked && left" v-model="endDate" label="วันสุดท้ายที่เป็นพนักงาน" />
     <p v-if="error" class="callout" role="alert">{{ error }}</p>
     <div class="actions">
       <button type="button" class="btn btn--primary" :disabled="missing || busy" @click="save">{{ busy ? 'กำลังบันทึก…' : current ? 'บันทึกการแก้ไข' : 'เพิ่มบุคลากร' }}</button>

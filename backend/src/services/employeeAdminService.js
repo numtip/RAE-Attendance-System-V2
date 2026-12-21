@@ -1,6 +1,7 @@
 const { HttpError } = require('../utils/httpError');
 const { canonicalRole, ROLES } = require('./authorizationService');
 const { allocateEmployeeUid } = require('../domain/employeeUidAllocation');
+const { isCalendarDate, bangkokToday } = require('../domain/attendanceRuleEngine');
 
 const TYPES = ['university', 'department', 'contract', 'procurement_academic'];
 // [field, max length (matches the column), required on create]
@@ -47,6 +48,7 @@ function createEmployeeAdminService({ repositories, uuidFactory } = {}) {
   }
   const CONFLICTS = {
     EMPLOYEE_ROLE_PROTECTED: 'The admin and manager roles are not changed from this screen',
+    EMPLOYEE_HOLDS_SEAT: 'The person still holds an approval seat; give the seat to someone else first',
     EMPLOYEE_EMAIL_LINKED: 'The e-mail is bound to an approved SSO sign-in link; changing it would lock the person out',
   };
   const conflict = (error) => {
@@ -68,7 +70,7 @@ function createEmployeeAdminService({ repositories, uuidFactory } = {}) {
       return { employeeUid, ...person, status: 'active', role: 'user' };
     },
 
-    /** Edit code, title, names, email, department, position, role (user/executive) or attendanceExempt of one person. Status and type are not editable here. */
+    /** Edit code, title, names, email, department, position, role (user/executive), attendanceExempt or endDate of one person. Status follows endDate; type is not editable here. */
     async update(auth, employeeUid, body) {
       guard(auth);
       const fields = clean(body, { create: false });
@@ -80,6 +82,14 @@ function createEmployeeAdminService({ repositories, uuidFactory } = {}) {
       if ('attendanceExempt' in body) {
         if (typeof body.attendanceExempt !== 'boolean') throw bad('attendanceExempt must be true or false');
         fields.attendanceExempt = Number(body.attendanceExempt); // the column is TINYINT; the repository compares with ===
+      }
+      if ('endDate' in body) {
+        // Last day of employment; null reopens. Never a future day: the account closes as soon as this is saved.
+        if (body.endDate !== null && (typeof body.endDate !== 'string' || !isCalendarDate(body.endDate) || body.endDate > bangkokToday())) {
+          throw bad('endDate must be a real date (YYYY-MM-DD) that is not in the future, or null');
+        }
+        if (body.endDate && employeeUid === auth.employeeUid) throw bad('You cannot close your own account');
+        fields.endDate = body.endDate;
       }
       if (!Object.keys(fields).length) throw bad('Nothing to change');
       let changed;

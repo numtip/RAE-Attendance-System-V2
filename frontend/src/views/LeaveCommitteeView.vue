@@ -86,7 +86,7 @@ onMounted(load);
 
     <AsyncState :loading="loading" :error="error" :empty="false">
       <template v-if="data">
-        <EmployeeAdminForm :people="data.candidates" @saved="personSaved" />
+        <EmployeeAdminForm :people="[...data.candidates, ...(data.former ?? [])]" @saved="personSaved" />
         <article v-for="unit in units" :key="unit.code" class="card unit">
           <header class="unit-head">
             <h3>{{ unit.nameTh }}</h3>

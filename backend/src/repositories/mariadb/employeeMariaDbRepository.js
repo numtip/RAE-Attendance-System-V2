@@ -5,7 +5,7 @@ const isDuplicate = (error) => error && (error.code === 'ER_DUP_ENTRY' || error.
 const COLUMN = {
   employeeId: 'employee_id', titleTh: 'title_th', firstNameTh: 'first_name_th', lastNameTh: 'last_name_th',
   email: 'email', department: 'department', position: 'position', role: 'role',
-  attendanceExempt: 'attendance_exempt',
+  attendanceExempt: 'attendance_exempt', endDate: 'end_date', status: 'status',
 };
 const coded = (code, message) => Object.assign(new Error(message), { code });
 
@@ -55,7 +55,8 @@ function createEmployeeMariaDbRepository(pool) {
       try {
         await connection.beginTransaction();
         const [rows] = await connection.query(
-          `SELECT employee_id, title_th, first_name_th, last_name_th, email, department, position, role, attendance_exempt
+          `SELECT employee_id, title_th, first_name_th, last_name_th, email, department, position, role, attendance_exempt, status,
+                  DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date
              FROM employees WHERE employee_uid = ? FOR UPDATE`, [employeeUid],
         );
         if (!rows[0]) { await connection.rollback(); return null; }
@@ -64,6 +65,15 @@ function createEmployeeMariaDbRepository(pool) {
         for (const [field, value] of Object.entries(fields)) {
           const current = rows[0][COLUMN[field]] ?? null;
           if (current !== value) { before[field] = current; after[field] = value; }
+        }
+        // An end date closes the account and clearing it opens it again: the status always follows the date.
+        if ('endDate' in after) {
+          if (['admin', 'manager'].includes(rows[0].role)) throw coded('EMPLOYEE_ROLE_PROTECTED', 'This account is not closed here');
+          const [seat] = after.endDate
+            ? await connection.query('SELECT 1 FROM leave_approval_committee WHERE employee_uid = ? LIMIT 1', [employeeUid]) : [[]];
+          if (seat.length) throw coded('EMPLOYEE_HOLDS_SEAT', 'This person still holds an approval seat');
+          before.status = rows[0].status;
+          after.status = after.endDate ? 'resigned' : 'active';
         }
         const changed = Object.keys(after);
         // Admin and manager roles carry their own grants and are never moved by this screen.
@@ -80,6 +90,10 @@ function createEmployeeMariaDbRepository(pool) {
             `UPDATE employees SET ${changed.map((f) => `${COLUMN[f]} = ?`).join(', ')}, updated_at = NOW() WHERE employee_uid = ?`,
             [...changed.map((f) => after[f]), employeeUid],
           );
+          // Token refresh does not look at the status, so an open session has to end here.
+          if (after.endDate) {
+            await connection.query('UPDATE refresh_tokens SET revoked_at = UTC_TIMESTAMP() WHERE employee_uid = ? AND revoked_at IS NULL', [employeeUid]);
+          }
           // An executive sees the whole organization only through this grant; give it once, in the same transaction.
           const audited = { ...after };
           if (after.role === 'executive') {
@@ -123,7 +137,8 @@ function createEmployeeMariaDbRepository(pool) {
       const [rows] = await pool.query(
         `SELECT employee_uid, employee_id, title_th, first_name_th, last_name_th, first_name_en, last_name_en,
                 email, password_hash, last_login, login_attempts, locked_until, phone, department,
-                position, employee_type, hire_date, status, role, created_at, updated_at
+                position, employee_type, hire_date, status, role, created_at, updated_at,
+                DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date
          FROM employees WHERE employee_id = ? LIMIT 1`,
         [normalized],
       );
@@ -133,7 +148,8 @@ function createEmployeeMariaDbRepository(pool) {
     async findByUid(employeeUid) {
       const [rows] = await pool.query(
         `SELECT employee_uid, employee_id, title_th, first_name_th, last_name_th, email, department,
-                position, employee_type, status, role, attendance_exempt
+                position, employee_type, status, role, attendance_exempt,
+                DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date
          FROM employees WHERE employee_uid = ? LIMIT 1`,
         [employeeUid],
       );
@@ -202,7 +218,8 @@ function createEmployeeMariaDbRepository(pool) {
     async list() {
       const [rows] = await pool.query(
         `SELECT employee_uid, employee_id, title_th, first_name_th, last_name_th, email, department,
-                position, employee_type, status, role, attendance_exempt
+                position, employee_type, status, role, attendance_exempt,
+                DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date
          FROM employees ORDER BY employee_id`,
       );
       return mapRows(rows).map(publicFields);

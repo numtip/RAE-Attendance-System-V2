@@ -410,6 +410,7 @@ a read-only dry run reviewed with the owner, a backup, and a separate approval o
 **Grade:** `OWNER_DECISION` (approval gates).
 
 ### D-2026-12-08-06 — 16 December 2026 is not an MJU holiday
+**Superseded by D-2026-12-21-01.**
 **Decision (owner):** 16 December 2026 is **not** an MJU holiday. Recorded only. Migration `037` seeded it as
 `candidate`; the production calendar was not changed and no recalculation was run. Marking it as not approved in
 V2 is a separate step that needs its own approval. A `candidate` date does not reduce working days, so attendance
@@ -435,3 +436,14 @@ The committee is snapshotted when the request is filed. Only the seat the reques
 (#148) and online leave requests (#151/#152) live. No backfill or recalculation was run; that remains a separate approval.
 **Supersedes:** the 2026-12-08 note that #148 must not be deployed without approval.
 **Grade:** `OWNER_DECISION`.
+
+### D-2026-12-21-01 — 16 December 2026 is a special holiday
+**Decision (owner):** 16 December 2026 is a special government holiday (วันหยุดราชการกรณีพิเศษ) and applies here. The owner
+approved it in the production calendar on 2026-12-21; December then has 19 workdays.
+**Supersedes:** D-2026-12-08-06.
+**Grade:** `OWNER_DECISION`.
+
+### D-2026-12-21-02 — A leaver stays in the reports of the time they worked
+**Decision (owner):** an employee who leaves gets an end date. Sign-in closes at once; reports keep them up to the period
+that contains their last day and drop them afterwards. The row and its history are never deleted.
+**Grade:** `OWNER_DECISION`. Migration 042.

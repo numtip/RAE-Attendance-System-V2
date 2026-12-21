@@ -64,6 +64,22 @@ test('organization report: people who do not record attendance are not counted',
   assert.ok(!after.rows.some((row) => row.employeeId === 'E-USER'));
 });
 
+test('organization report: someone who left stays in the months they worked and leaves the later ones', async () => {
+  const repositories = createFixtureRepositories();
+  repositories.authorization = { async grantsFor() { return ORG; }, async uidsInOrgUnits() { return []; } };
+  const everyone = await repositories.employees.list();
+  const has = async (over, month) => {
+    repositories.employees.list = async () => everyone.map((e) => (e.employeeUid === staffUid ? { ...e, ...over } : e));
+    const report = await createOrganizationReportService({ repositories }).organization({ role: 'executive', employeeUid: operatorUid }, { year: '2026', month });
+    return report.rows.some((row) => row.employeeId === 'E-USER');
+  };
+  assert.equal(await has({ status: 'resigned', endDate: '2026-03-31' }, '3'), true);
+  assert.equal(await has({ status: 'resigned', endDate: '2026-03-31' }, '4'), false);
+  assert.equal(await has({ status: 'resigned', endDate: '2026-04-01' }, '4'), true);
+  assert.equal(await has({ status: 'resigned', endDate: null }, '3'), false);
+  assert.equal(await has({ status: 'inactive', endDate: '2026-12-31' }, '3'), false);
+});
+
 test('organization report: an organization executive sees every employee with stored totals only', async () => {
   const { service, auth } = build({ role: 'executive', grants: ORG });
   const report = await service.organization(auth, { year: '2026', month: '3' });

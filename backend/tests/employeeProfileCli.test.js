@@ -104,3 +104,11 @@ test('--update-names writes the title-free name and the title separately', async
   assert.equal(report.changed.title, 1);
   assert.equal(report.changed.name, 1);
 });
+
+test('the file never reopens the account of someone who left', async () => {
+  const c = container({ 1: base({ status: 'resigned', endDate: '2026-11-30' }) });
+  const file = csv(['1,นายก ข,ต,พนักงานมหาวิทยาลัย,ห,ปฏิบัติงานอยู่,บุคลากร']);
+  const { report } = await runEmployeeProfileImport(['--file', file], { container: c });
+  assert.equal(report.toUpdate, 1);
+  assert.equal(report.changed.status, 0);
+});

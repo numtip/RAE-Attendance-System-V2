@@ -10,6 +10,7 @@ function publicFields(row) {
     position: row.position,
     employeeType: row.employeeType,
     status: row.status,
+    endDate: row.endDate ?? null,
     role: row.role,
     attendanceExempt: Boolean(row.attendanceExempt),
   };

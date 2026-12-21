@@ -140,7 +140,7 @@ async function runEmployeeProfileImport(argv, { container }) {
       position: (row['ตำแหน่ง'] ?? '').trim() || current.position || null,
       department: department || current.department,
       employeeType,
-      status,
+      status: current.endDate ? current.status : status, // the file must not reopen the account of someone who left
       role,
     };
     const diff = {
