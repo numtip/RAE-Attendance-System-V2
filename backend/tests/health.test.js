@@ -69,3 +69,17 @@ test('unknown routes use the error envelope', async () => {
     server.close();
   }
 });
+
+test('responses carry the security headers', async () => {
+  const app = createApp();
+  const { server, port } = await listen(app);
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/api/v1/health`);
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(response.headers.get('x-frame-options'), 'SAMEORIGIN');
+    assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(response.headers.get('x-powered-by'), null);
+  } finally {
+    server.close();
+  }
+});

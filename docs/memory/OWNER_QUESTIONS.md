@@ -76,6 +76,7 @@ These predate this file's 2026-10-21 extension and remain unanswered. **0 of 54 
 | Q3 | **ACCEPT 24** person-months evidenced by the source file. Do not fabricate the missing 2. |
 | O-1/O-2 | Roster is authoritative for its 49 records; the import is **additive** over all 54; absence is **not** resignation. (`D-2026-10-21-02`) |
 | O-3 | **PROVEN** — the apparently code-less workbook row **is** code `1015`. (`D-2026-10-21-03`) |
+| N1 (partial) | `1032`, `2019`, `3009` are **current working employees** (`D-2026-11-18-01`). Not former. Not auto-linked. `1013`/`1015` stay former. |
 
 ---
 

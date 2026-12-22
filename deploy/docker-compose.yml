@@ -110,6 +110,10 @@ services:
       REFRESH_TOKEN_DAYS: ${REFRESH_TOKEN_DAYS:-14}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://127.0.0.1:8080}
       APP_URL: ${APP_URL:-http://127.0.0.1:8080}
+      # Set to 1 only when the API is reachable solely through the frontend nginx.
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      LOGIN_RATE_LIMIT_MAX: ${LOGIN_RATE_LIMIT_MAX:-60}
+      LOGIN_RATE_LIMIT_WINDOW_MS: ${LOGIN_RATE_LIMIT_WINDOW_MS:-60000}
       SSO_ENABLED: ${SSO_ENABLED:-false}
       SSO_CALLBACK_CONFIRMED: ${SSO_CALLBACK_CONFIRMED:-false}
       SSO_PROVIDER: ${SSO_PROVIDER:-portal}

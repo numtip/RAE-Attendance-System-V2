@@ -27,6 +27,7 @@ database/IDCard*.csv
 **/IDCardRaecsv*
 docs/*Roster*.xlsx
 mju-person-enrich.zip
+/01-updatedb2.csv
 
 # --- Local vendor samples and Agent Core local state (never commit) ---
 docs/sampleCallback.aspx*

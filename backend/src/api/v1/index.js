@@ -3,6 +3,7 @@ const healthRoutes = require('./routes/health');
 const readyRoutes = require('./routes/ready');
 const { HttpError } = require('../../utils/httpError');
 const { createAuthenticate } = require('../../middleware/authenticate');
+const { createLoginRateLimiter } = require('../../middleware/loginRateLimit');
 const { createAuthController } = require('../../controllers/authController');
 const { createSsoController } = require('../../controllers/ssoController');
 const { createEmployeeController } = require('../../controllers/employeeController');
@@ -88,12 +89,13 @@ function createV1Router(container) {
   const authenticate = createAuthenticate(container.repositories.accessTokenRevocations);
   const hipUpload = createHipUploadService(container);
   const holidays = createHolidayManagementService(container);
+  const loginRateLimit = createLoginRateLimiter(container.config.loginRateLimit || {});
 
   const router = express.Router();
   router.use('/health', healthRoutes);
   router.use('/ready', readyRoutes);
 
-  router.post('/auth/login', auth.login);
+  router.post('/auth/login', loginRateLimit, auth.login);
   router.post('/auth/refresh', auth.refresh);
   router.get('/auth/me', authenticate, auth.me);
   router.post('/auth/logout', authenticate, auth.logout);
