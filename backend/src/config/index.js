@@ -11,6 +11,17 @@ function leaveEngineFlag(value) {
   return flag === 'shadow' || flag === 'on' ? flag : 'off';
 }
 
+// Express `trust proxy` value. Off by default: only enable it when the API sits
+// behind a trusted reverse proxy (e.g. nginx), otherwise a client could spoof
+// X-Forwarded-For and evade the per-IP login rate limit.
+function parseTrustProxy(value) {
+  const normalized = String(value ?? '').trim().toLowerCase();
+  if (normalized === 'true') return true;
+  if (normalized === 'false' || normalized === '') return false;
+  const hops = Number(normalized);
+  return Number.isInteger(hops) && hops >= 0 ? hops : false;
+}
+
 module.exports = {
   leaveEngineFlag,
   app: {
@@ -92,6 +103,11 @@ module.exports = {
     loginAttemptStore: process.env.SSO_LOGIN_ATTEMPT_STORE || '',
   },
   corsOrigin: process.env.CORS_ORIGIN || 'http://127.0.0.1:5173',
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+  loginRateLimit: {
+    max: Number(process.env.LOGIN_RATE_LIMIT_MAX || 60),
+    windowMs: Number(process.env.LOGIN_RATE_LIMIT_WINDOW_MS || 60_000),
+  },
   attendanceCore: {
     url: process.env.ATTENDANCE_CORE_URL || '',
     timeoutMs: Number(process.env.ATTENDANCE_CORE_TIMEOUT_MS || 8000),
